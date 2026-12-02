@@ -419,13 +419,31 @@ world.warm?.(false);
 lap('first frames');
 
 let last = performance.now();
+const fpsEl = document.getElementById('fps');
+let fpsFrames = 0, fpsSince = performance.now(), fpsValue = 0;
+function updateFpsHud(now) {
+  fpsFrames++;
+  const span = now - fpsSince;
+  if (span >= 350) {
+    fpsValue = Math.round((fpsFrames * 1000) / span);
+    fpsFrames = 0;
+    fpsSince = now;
+    if (fpsEl) {
+      fpsEl.hidden = !begun || paused || capture;
+      fpsEl.textContent = `${fpsValue} FPS`;
+    }
+  }
+}
 function run() {
   last = performance.now();
+  fpsFrames = 0;
+  fpsSince = last;
+  if (fpsEl) fpsEl.hidden = !begun || paused || capture;
   // (every frame also looks at the window's size itself, in case a resize was ever missed)
   const going = shown && (begun || titled) && !paused && !capture;
   // (stopped with a menu over it, sound goes on: the menu has sounds of its own, and the world is turned down under it)
   if (sound && !capture) { if (going || (menuUp && shown)) sound.wake(); else sound.sleep(); }
-  renderer.setAnimationLoop(going ? () => { if (innerWidth !== fitW || innerHeight !== fitH) fitView(); const now = performance.now(); tick((now - last) / 1000); last = now; } : null);
+  renderer.setAnimationLoop(going ? () => { if (innerWidth !== fitW || innerHeight !== fitH) fitView(); const now = performance.now(); tick((now - last) / 1000); last = now; updateFpsHud(now); } : null);
 }
 fitView();
 loaded = true;
@@ -684,8 +702,8 @@ if (!capture) {
     if (!begun) { if (titleOn) { if (menu.key(e)) e.preventDefault(); } else if (!['F11', 'F12'].includes(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) start(false); return; }
     // (a menu over the game takes the keys; P carries on as it stopped)
     if (menu?.shown) { if (e.code === 'KeyP' && !e.repeat) { if (paused) setPaused(false); else if (net?.playing) shut(); } else if (menu.key(e)) e.preventDefault(); return; }
-    // (P stops the game; against another player nothing can stop, and it only lets the mouse go and lays the menu over the fight)
-    if (e.code === 'KeyP' && !e.repeat) { if (net?.playing) { document.exitPointerLock?.(); if (menu) page('pause'); } else setPaused(!paused); }
+    // (P or Esc stops the game; against another player nothing can stop, and it only lets the mouse go and lays the menu over the fight)
+    if ((e.code === 'KeyP' || (e.code === 'Escape' && !cleave?.locked)) && !e.repeat) { if (net?.playing) { document.exitPointerLock?.(); if (menu) page('pause'); } else setPaused(!paused); }
     if (e.code === 'KeyV' && me) third = !third;
     if (e.code === 'KeyR' && !e.repeat && spells && begun && !paused) resetMeadow();
     // (which rules: against the game's own rival, anyone's keys; against a player, the room's maker's)

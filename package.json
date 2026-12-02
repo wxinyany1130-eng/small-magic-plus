@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "vite --config vite.config.mjs",
     "build": "node build.mjs",
     "serve": "node tools/serve.mjs dist 5550"
   },
