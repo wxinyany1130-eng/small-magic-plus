@@ -1240,8 +1240,12 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
         if (!body) continue;
         const wx = ox + pos[k * 3], wz = oz - pos[k * 3 + 1], d = Math.hypot(wx - x, wz - z);
         if (d > wide || (partOfK[k] && !logK[k])) continue;
-        const f = (1 - d / wide) * accel * dt * s.mass[ids[k]];
-        body.applyImpulse([dx * f, -dz * f, 0.15 * f]);
+        const att = 1 - d / wide;
+        if (accel >= 26 && pos[k * 3 + 2] > 2.2 && att > 0.28 && Math.random() < dt * (accel - 22) * 0.22 * att) {
+          s.release(ids[k]);
+        }
+        const f = att * accel * dt * s.mass[ids[k]];
+        body.applyImpulse([dx * f, -dz * f, 0.18 * f]);
       }
     },
     get lastShattered() { return lastShattered; },
@@ -1414,16 +1418,55 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
       if (tintDirty) tintAttr.needsUpdate = true;
       return { hitCount, mat: wood > stone ? 'wood' : 'stone' };
     },
-    destructionStats() {
+    destructionStats(siteFilter = null) {
       let total = 0, fallen = 0;
+      const bySite = {};
       for (let k = 0; k < ids.length; k++) {
         const pc = s.pieces[ids[k]];
-        if (!pc || pc.mat === 'ground' || pc.mat === 'earth') continue;
+        if (!pc || pc.fixed || pc.mat === 'ground' || pc.mat === 'earth' || pc.role === 'footing' || pc.role === 'paving' || pc.role === 'ground' || pc.role === 'tree' || partOfK[k]) continue;
         total++;
-        const a = pc.pos;
-        if (Math.hypot(pos[k * 3] - a[0], pos[k * 3 + 1] - a[1], pos[k * 3 + 2] - a[2]) > 0.5) fallen++;
+        const grp = pc.group || 'other';
+        const st = bySite[grp] ?? (bySite[grp] = { total: 0, fallen: 0, pct: 0 });
+        st.total++;
+        if (Math.hypot(pos[k * 3] - pos0[k * 3], pos[k * 3 + 1] - pos0[k * 3 + 1], pos[k * 3 + 2] - pos0[k * 3 + 2]) > 0.45) {
+          fallen++;
+          st.fallen++;
+        }
       }
-      return { total, fallen, broken: s.broken, pct: total ? Math.min(100, Math.round((fallen / total) * 1000) / 10) : 0 };
+      for (const grp in bySite) {
+        const st = bySite[grp];
+        st.pct = st.total ? Math.min(100, Math.round((st.fallen / st.total) * 1000) / 10) : 0;
+      }
+      if (siteFilter) return bySite[siteFilter] ?? { total: 0, fallen: 0, pct: 0 };
+      const pct = total ? Math.min(100, Math.round((fallen / total) * 1000) / 10) : 0;
+      return { total, fallen, broken: s.broken, pct, bySite };
+    },
+    repairSite(siteName, count = 4) {
+      wake();
+      let repaired = 0;
+      for (let k = 0; k < ids.length && repaired < count; k++) {
+        const pc = s.pieces[ids[k]], body = s.bodies[ids[k]];
+        if (!pc || !body || partOfK[k] || pc.fixed || pc.mat === 'ground' || pc.mat === 'earth' || pc.role === 'footing' || pc.role === 'paving' || pc.role === 'tree' || frozenUntil[k] > frostClock) continue;
+        if (siteName && pc.group !== siteName) continue;
+        const dx = pos[k * 3] - pos0[k * 3], dy = pos[k * 3 + 1] - pos0[k * 3 + 1], dz = pos[k * 3 + 2] - pos0[k * 3 + 2];
+        if (Math.hypot(dx, dy, dz) <= 0.5) continue;
+        cap[k] = null;
+        body.set({
+          position: [pos0[k * 3], pos0[k * 3 + 1], pos0[k * 3 + 2]],
+          rotation: [rot0[k * 4], rot0[k * 4 + 1], rot0[k * 4 + 2], rot0[k * 4 + 3]],
+          velocity: [0, 0, 0],
+          angularVelocity: [0, 0, 0],
+        });
+        body.setFixed(true);
+        pos[k * 3] = pos0[k * 3]; pos[k * 3 + 1] = pos0[k * 3 + 1]; pos[k * 3 + 2] = pos0[k * 3 + 2];
+        rot[k * 4] = rot0[k * 4]; rot[k * 4 + 1] = rot0[k * 4 + 1]; rot[k * 4 + 2] = rot0[k * 4 + 2]; rot[k * 4 + 3] = rot0[k * 4 + 3];
+        if (fx) {
+          for (let q = 0; q < 5; q++) fx.spawn({ kind: 3, x: pos0[k * 3] + fx.rnd(0.4), y: pos0[k * 3 + 2] + fx.rnd(0.4), z: -pos0[k * 3 + 1] + fx.rnd(0.4), vx: fx.rnd(1.2), vy: 0.6 + Math.random() * 1.5, vz: fx.rnd(1.2), life: 0.55, size: [0.1, 0.02], colour: [1, 0.88, 0.4] });
+        }
+        repaired++;
+      }
+      if (repaired > 0) draw();
+      return { repaired };
     },
   };
   trees0 = api.memory.trees();

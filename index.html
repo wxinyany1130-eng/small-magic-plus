@@ -119,7 +119,7 @@
       body.titled #reset-tip, body.menued #reset-tip, body.shot #reset-tip { display: none; }
       #fps { position: fixed; right: 3.4vh; top: 7.4vh; pointer-events: none; color: #f6ead0; font: 1.45vh/1 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; letter-spacing: 0.14em; text-transform: uppercase; text-shadow: 0 0.1vh 0.5vh rgba(6, 4, 16, 0.8); opacity: 0.78; font-variant-numeric: tabular-nums; }
       body.titled #fps, body.menued #fps, body.shot #fps { display: none; }
-      #toast { position: fixed; left: 50%; top: 10.5vh; transform: translateX(-50%); z-index: 6; padding: 0.85vh 2vh; border-radius: 0.6vh; background: rgba(17, 12, 34, 0.84); border: 1px solid rgba(241, 217, 164, 0.45); color: #fff1cf; font: 1.55vh/1.2 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Microsoft YaHei', sans-serif; letter-spacing: 0.08em; pointer-events: none; text-shadow: 0 0.1vh 0.4vh rgba(0, 0, 0, 0.8); transition: opacity 0.25s; }
+      #toast { position: fixed; left: 50%; top: 10.5vh; transform: translateX(-50%); z-index: 6; max-width: min(500px, 44vw); text-align: center; padding: 0.85vh 2vh; border-radius: 0.6vh; background: rgba(17, 12, 34, 0.84); border: 1px solid rgba(241, 217, 164, 0.45); color: #fff1cf; font: 1.55vh/1.2 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Microsoft YaHei', sans-serif; letter-spacing: 0.08em; pointer-events: none; text-shadow: 0 0.1vh 0.4vh rgba(0, 0, 0, 0.8); transition: opacity 0.25s; }
       #combo-banner { position: fixed; left: 50%; top: 15.5vh; transform: translateX(-50%); z-index: 6; padding: 1.05vh 2.5vh; border-radius: 0.7vh; background: linear-gradient(135deg, rgba(22, 16, 42, 0.92), rgba(45, 29, 70, 0.9)); border: 1px solid rgba(255, 224, 130, 0.75); box-shadow: 0 0.6vh 2.4vh rgba(255, 198, 92, 0.35); color: #fff4cc; font: 1.7vh/1.35 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Microsoft YaHei', sans-serif; text-align: center; pointer-events: none; letter-spacing: 0.06em; }
       #combo-banner.egg { border-color: rgba(125, 255, 154, 0.85); box-shadow: 0 0.6vh 2.4vh rgba(125, 255, 154, 0.35); color: #e2ffe8; }
       #combo-banner b { font-size: 1.12em; color: #ffe28a; }
@@ -214,6 +214,35 @@
       #spells .spell .cd { position: absolute; inset: 0; z-index: 2; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(to top, rgba(10, 7, 22, 0.82) calc(var(--cd, 0) * 100%), rgba(10, 7, 22, 0.35) calc(var(--cd, 0) * 100%)); }
       #spells .spell .cd-t { color: #fff7e2; font: 700 calc(var(--s) * 0.28)/1 Georgia, serif; text-shadow: 0 0 0.6vh #080514, 0 0.1vh 0.3vh #080514; font-variant-numeric: tabular-nums; }
       #spells .spell.on-cd { opacity: 0.58; }
+      #spells .spell.locked { opacity: 0.24; filter: grayscale(0.95); }
+      #dest-meter { position: fixed; right: 3.4vh; top: 10.6vh; width: 170px; z-index: 3; padding: 0.8vh 1.1vh; border-radius: 0.6vh; background: rgba(14, 10, 28, 0.78); border: 1px solid rgba(241, 217, 164, 0.34); color: #f6ead0; font: 1.35vh/1.2 'Palatino Linotype', 'Microsoft YaHei', sans-serif; pointer-events: none; }
+      #dest-meter .dm-top { display: flex; justify-content: space-between; margin-bottom: 0.45vh; letter-spacing: 0.06em; }
+      #dest-meter .dm-pct { color: #ffd98a; font-variant-numeric: tabular-nums; }
+      #dest-meter .dm-bar { height: 0.75vh; min-height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+      #dest-meter .dm-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #ff7b3b, #ffd966); transition: width 0.2s ease; }
+      #trial-hud { position: fixed; right: 3.4vh; top: 10.6vh; width: min(295px, 26vw); z-index: 3; padding: 1.05vh 1.35vh; border-radius: 0.75vh; background: rgba(14, 10, 30, 0.82); border: 1px solid rgba(241, 217, 164, 0.42); box-shadow: 0 0.4vh 1.6vh rgba(6, 4, 16, 0.5); color: #f6ead0; font: 1.35vh/1.4 'Palatino Linotype', 'Microsoft YaHei', sans-serif; pointer-events: none; }
+      #trial-hud .th-head { display: flex; justify-content: space-between; align-items: center; color: #ffe2a0; font-weight: 600; margin-bottom: 0.35vh; }
+      #trial-hud .th-stars { color: #ffd966; letter-spacing: 0.12em; }
+      #trial-hud .th-meta, #trial-hud .th-nums { display: flex; justify-content: space-between; font-size: 0.92em; opacity: 0.9; }
+      #trial-hud .th-bar { height: 0.85vh; min-height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; margin: 0.45vh 0; }
+      #trial-hud .th-fill { height: 100%; background: linear-gradient(90deg, #4df2d6, #ffe066); transition: width 0.2s ease; }
+      #trial-hud .th-goal { margin-top: 0.35vh; color: #ffd98a; font-size: 0.9em; }
+      #trial-hud .th-tip { margin-top: 0.35vh; opacity: 0.75; font-size: 0.86em; }
+      #trial-hud .st-stun { color: #79c8ff; }
+      #trial-hud .st-act { color: #ff8e72; }
+      #trial-result { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; min-width: min(440px, 86vw); padding: 2.4vh 3vh; border-radius: 1vh; background: rgba(14, 10, 30, 0.94); border: 1px solid rgba(255, 217, 138, 0.65); box-shadow: 0 1vh 4vh rgba(0, 0, 0, 0.75); color: #f6ead0; font: 1.65vh/1.5 'Palatino Linotype', 'Microsoft YaHei', sans-serif; text-align: center; }
+      #trial-result .tr-title { font-size: 1.3em; color: #ffe2a0; margin-bottom: 0.6vh; }
+      #trial-result .tr-stars { font-size: 2.2em; color: #ffd966; letter-spacing: 0.2em; margin-bottom: 0.8vh; text-shadow: 0 0 1.4vh rgba(255, 210, 100, 0.6); }
+      #trial-result .tr-stats { margin-bottom: 1.2vh; opacity: 0.92; font-size: 0.94em; }
+      #trial-result .tr-conds { text-align: left; margin: 0 auto 1.6vh; max-width: 360px; display: flex; flex-direction: column; gap: 0.45vh; font-size: 0.9em; }
+      #trial-result .tr-cond { opacity: 0.56; padding: 0.35vh 0.8vh; border-radius: 0.4vh; background: rgba(255, 255, 255, 0.05); }
+      #trial-result .tr-cond.hit { opacity: 1; color: #a7ff9e; background: rgba(125, 255, 90, 0.14); }
+      #trial-result .tr-actions { display: flex; justify-content: center; gap: 1.2vh; }
+      #trial-result button { cursor: pointer; padding: 0.8vh 2vh; border-radius: 0.5vh; background: rgba(241, 217, 164, 0.16); border: 1px solid rgba(241, 217, 164, 0.55); color: #fff4d6; font: 1.5vh/1.2 'Palatino Linotype', 'Microsoft YaHei', sans-serif; }
+      #trial-result button:hover { background: rgba(241, 217, 164, 0.3); }
+      body.titled #dest-meter, body.menued #dest-meter, body.shot #dest-meter, body.titled #trial-hud, body.menued #trial-hud, body.shot #trial-hud, body.titled #trial-result, body.shot #trial-result { display: none; }
+      .trials-intro { margin: 0 0 1.2vh 4.4vh; max-width: 72vh; font-size: 1.45vh; line-height: 1.4; opacity: 0.85; }
+      .trial-row-meta { margin-bottom: 0.3vh; }
       #spells .name { margin: calc(var(--s) * 0.34) 0 0 calc(var(--s) * 0.08); color: #f6ead0; font: calc(var(--s) * 0.3) / 1 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; letter-spacing: 0.34em; text-transform: uppercase;
         text-shadow: 0 0 0.9vh var(--c), 0 0 0.5vh rgba(8, 5, 20, 0.9), 0 0.1vh 0.2vh rgba(8, 5, 20, 0.9); }
       #spells .name.in { animation: named 0.5s ease both; }
@@ -252,6 +281,9 @@
     <div id="spells"></div>
     <div id="reset-tip" hidden><span class="k"></span><span class="w">Reset</span></div>
     <div id="fps" hidden>-- FPS</div>
+    <div id="dest-meter" hidden><div class="dm-top"><span>破坏度</span><b class="dm-pct">0.0%</b></div><div class="dm-bar"><div class="dm-fill"></div></div></div>
+    <div id="trial-hud" hidden></div>
+    <div id="trial-result" hidden></div>
     <div id="tutorial" hidden></div>
     <div id="toast" hidden></div>
     <div id="mana-bar" hidden><div class="fill"></div><span class="txt">100 / 100</span></div>
@@ -259,7 +291,7 @@
     <div id="grab" hidden>Click to play</div>
     <div id="seek" hidden>Looking for a rival</div>
     <div id="cut-tip" hidden>Drag to cut</div>
-    <div id="hint">WASD move &middot; Shift dashes, hold to sprint &middot; Space jump &middot; Left button casts, hold for more<br>1&ndash;9, 0, -, = or wheel changes 12 spells &middot; C 图鉴 &middot; V view &middot; P/Esc pause &middot; H hides this</div>
+    <div id="hint">WASD move &middot; Shift dashes, hold to sprint &middot; Space jump &middot; Left button casts, hold for more<br>1&ndash;9, 0, -, = or wheel changes 12 spells &middot; C 图鉴 &middot; T 试炼 &middot; N 昼夜 &middot; U 天气 &middot; V view &middot; P/Esc pause &middot; H hides</div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

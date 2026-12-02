@@ -24,6 +24,7 @@ export function createFire({ world, air, fx, flames }) {
   const light = (i, h = 1, far = 1) => { if (!can(i)) return false; heat[i] = Math.max(heat[i], h); reach[i] = Math.max(reach[i], far); active.add(i); return true; };
   const each = (x, z, r, fn) => { const n = Math.ceil(r / cell); const c = at(x, z); if (c < 0) return; const ci = c % N, cj = Math.floor(c / N); for (let j = Math.max(0, cj - n); j <= Math.min(N - 1, cj + n); j++) for (let i = Math.max(0, ci - n); i <= Math.min(N - 1, ci + n); i++) { const k = j * N + i, d = Math.hypot(X(k) - x, Z(k) - z); if (d <= r) fn(k, d); } };
   let acc = 0, glare = 0, glow = { x: 0, y: -999, z: 0, power: 0 }, treeGlow = { x: 0, y: -999, z: 0, power: 0 };
+  let spreadMult = 1, burnRateMult = 1;
   const foot = new Float32Array(N * N).fill(NaN);
 
   function sim(dt) {
@@ -31,8 +32,8 @@ export function createFire({ world, air, fx, flames }) {
     for (const i of [...active]) {
       const k = i * 4;
       if (fuel[i] > 0) {
-        heat[i] = Math.min(1, heat[i] + dt * 0.85);
-        fuel[i] -= dt * 0.17 * (0.75 + 0.5 * Math.random());
+        heat[i] = Math.min(1, heat[i] + dt * 0.85 * spreadMult);
+        fuel[i] -= dt * 0.17 * burnRateMult * (0.75 + 0.5 * Math.random());
         data[k] = Math.max(data[k], Math.min(255, (1 - Math.max(fuel[i], 0) / Math.max(full[i], 0.05)) * 255));
         if (heat[i] > 0.5 && reach[i] > 0) for (const [dx, dz] of NEAR) {
           const ci = (i % N) + dx, cj = Math.floor(i / N) + dz;
@@ -40,10 +41,10 @@ export function createFire({ world, air, fx, flames }) {
           const j = cj * N + ci;
           if (heat[j] > 0 || !can(j)) continue;
           const along = (dx * wx + dz * wz) / Math.hypot(dx, dz);
-          if (Math.random() < dt * 0.26 * (along > 0 ? 1 + 2.2 * along : 1 + 0.7 * along) * (0.4 + 0.6 * fuel[j])) { heat[j] = 0.02; reach[j] = reach[i] - (along > 0.3 ? 0.09 + 0.12 * Math.random() : 0.2 + 0.3 * Math.random()); active.add(j); }
+          if (Math.random() < dt * 0.26 * spreadMult * (along > 0 ? 1 + 2.2 * along : 1 + 0.7 * along) * (0.4 + 0.6 * fuel[j])) { heat[j] = 0.02; reach[j] = reach[i] - (along > 0.3 ? 0.09 + 0.12 * Math.random() : 0.2 + 0.3 * Math.random()); active.add(j); }
         }
       } else {
-        heat[i] -= dt * 0.8;
+        heat[i] -= dt * 0.8 * burnRateMult;
         if (heat[i] <= 0) { heat[i] = 0; active.delete(i); }
       }
       // (how strongly it burns: it dies down as the grass under it goes)
@@ -55,7 +56,7 @@ export function createFire({ world, air, fx, flames }) {
       const tree = world.trees[t], c = at(tree.x, tree.z);
       if (!tree.burning && tree.burnt < 0.5 && tree.frost < 0.5 && c >= 0) {
         let hot = 0; for (const [dx, dz] of [[0, 0], ...NEAR]) hot = Math.max(hot, heat[c + dx + dz * N] ?? 0);
-        tree.warm = hot > 0.6 ? tree.warm + dt : Math.max(0, tree.warm - dt * 0.5);
+        tree.warm = hot > 0.6 ? tree.warm + dt * spreadMult : Math.max(0, tree.warm - dt * 0.5);
         if (tree.warm > 1.6) tree.burning = 1;
       }
       if (tree.burning > 0) {
@@ -72,6 +73,8 @@ export function createFire({ world, air, fx, flames }) {
 
   return {
     get burning() { return active.size; },
+    get weather() { return { spreadMult, burnRateMult }; },
+    setWeather({ spreadMult: s = 1, burnRateMult: b = 1 } = {}) { spreadMult = s; burnRateMult = b; },
     /** How much fire there is near the eye, 0 to 1: the page is seen warmer for it. */
     get glare() { return glare; },
     /** Sets light to the ground within r of a place. Says whether anything caught. */

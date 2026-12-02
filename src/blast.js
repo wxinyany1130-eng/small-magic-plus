@@ -234,6 +234,11 @@ export function createBlast({ air, world, fx, fire, ruin, scene }) {
       if (phase !== 'boom') { ball.visible = false; billows.hide(); }
       if (phase === 'idle') { U.uShock.value.w = 0; U.uPush.value[2].w = 0; light.power = 0; discs.forEach((m) => (m.visible = false)); wall.visible = false; }
     },
+    reset() {
+      api.recall({ phase: 'idle', charge: 0, since: 0, real: 0, age: 0, dark: 0, white: 0, ink: 0, shake: 0, pace: 1, shockR: 0, shockP: 0, blaze: 0, cx: 0, cy: 0, cz: 0 });
+      pending.length = 0;
+      pillar.set(C, C, 0, 0.1, 0.1, [1, 1, 1], [1, 1, 1], 0);
+    },
     update(dt, realDt, eye) {
       pace = 1; ink = 0; shake = 0; light.power = 0; blaze = 0;
       const far = Math.max(0, 1 - Math.hypot(C.x - eye.x, C.z - eye.z) / 110), now = U.uNow.value;

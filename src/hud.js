@@ -146,5 +146,11 @@ export function spellBar(box, spells, art = 'ui/') {
         }
       }
     },
+    setAllowed(allowedSet) {
+      for (let i = 0; i < meta.length; i++) {
+        const locked = Boolean(allowedSet && !allowedSet.has(meta[i].key));
+        meta[i].it.classList.toggle('locked', locked);
+      }
+    },
   };
 }

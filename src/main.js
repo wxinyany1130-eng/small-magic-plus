@@ -39,10 +39,12 @@ import { createMusic } from './music.js';
 import { glyph, kindOf, padNow, KINDS } from './pads.js';
 import { createCleave } from './cleave.js';
 import { createGiant } from './giant.js';
-import { TUTORIAL_STEPS } from './data/game-config.js';
+import { TUTORIAL_STEPS, TRIAL_LEVELS } from './data/game-config.js';
 import { createQuality, QUALITY_MODES, QUALITY_MODE_LABELS } from './quality.js';
 import { createTutorial } from './tutorial.js';
 import { createSkills } from './skills.js';
+import { createEnvironment, ENV_TIME_LABELS, ENV_WEATHER_LABELS } from './env.js';
+import { createTrials } from './trials.js';
 
 const q = new URLSearchParams(location.search);
 const capture = q.has('capture'), testing = q.has('patch-test');
@@ -215,6 +217,13 @@ function showComboBanner(recipe, firstTime) {
   comboBannerEl.hidden = false;
   comboTimer = setTimeout(() => { comboBannerEl.hidden = true; }, 3400);
 }
+const env = createEnvironment({ air, world, fire, fx, scene, renderer, onToast: showToast });
+let trials = null;
+const destMeterEl = document.getElementById('dest-meter');
+const destPctEl = destMeterEl?.querySelector('.dm-pct');
+const destFillEl = destMeterEl?.querySelector('.dm-fill');
+let destSampleT = 0, lastDestPct = '', fireworksDone = false;
+
 const skills = !duelling ? createSkills({
   onLevelUp: (spec, lv) => {
     sound?.cue('levelUp', { level: lv });
@@ -224,6 +233,7 @@ const skills = !duelling ? createSkills({
     sound?.cue('combo', { id: recipe.id });
     showComboBanner(recipe, firstTime);
     spells?.triggerComboEffect?.(recipe, atPos);
+    trials?.onComboTriggered?.();
   },
 }) : null;
 if (manaBarEl) manaBarEl.hidden = Boolean(duelling) || capture;
@@ -231,12 +241,18 @@ const spells = staff && !duelling ? createSpells({
   world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, scene, camera, walker,
   dom: renderer.domElement,
   skills,
+  getEnvModifiers: () => env.getModifiers(),
+  onSpellCast: (key) => { env.noteSpellInRain(key); trials?.onSpellCast(key); },
+  onSpellImpact: (info) => trials?.onSpellImpact(info),
+  onCleavePieces: (pieces) => trials?.onCleavePieces(pieces),
   onSkillFeedback: (fb) => {
     if (fb.reason === 'cooldown') showToast(`${fb.label ?? fb.key} 冷却中（剩余 ${fb.remaining.toFixed(1)}s）`, 1400);
     else if (fb.reason === 'mana') showToast(`魔力不足（需要 ${Math.ceil(fb.cost)} MP）`, 1400);
+    else if (fb.reason === 'locked') showToast(`${fb.label ?? ''} 本关未解锁`, 1200);
   },
   onSelect: (i) => spellsBar.select(i),
 }) : null;
+if (spells) spells.onAllowedChange = (set) => spellsBar.setAllowed(set);
 spellsBar.select(spells?.selected ?? 0);
 fitting.push(() => post.resize());
 lap('staff');
@@ -255,6 +271,14 @@ if (spells) spells.hear = (what, o) => {
   sound?.cue(what, o);
   if (what === 'fireThrow' || what === 'fireBurst') tutorial?.notifyFireCast();
 };
+
+trials = !duelling && spells && !capture ? createTrials({
+  world, ruin, fx, scene, walker, spells, sound,
+  hudEl: document.getElementById('trial-hud'),
+  resultEl: document.getElementById('trial-result'),
+  onResetMeadow: () => resetMeadow(true),
+  onToast: showToast,
+}) : null;
 
 // The duel: you and the other wizard, by the same rules.
 const duel = duelling && me && other ? createDuel({ world, air, fx, scene, camera, walker, staff, me, other, sound, dom: capture ? null : renderer.domElement, view: () => third, skill: q.has('bot') ? Math.min(1, Math.max(0, Number(q.get('bot')))) : 0.2, calm: q.has('calm') || testing, asleep: q.has('asleep'), dev, set: q.get('rules') ?? 'duel' }) : null;
@@ -275,8 +299,9 @@ const state0 = world.state.data.slice(), woods0 = world.trees.map((t) => (t ? [t
 const resetTip = document.getElementById('reset-tip');
 if (resetTip) resetTip.hidden = Boolean(duel) || !spells || capture;
 const wideQ = new THREE.Quaternion(), wideM = new THREE.Matrix4();
-function resetMeadow() {
+function resetMeadow(fromTrial = false) {
   if (!spells || duel) return;
+  if (!fromTrial && trials?.active) { trials.restart(); return; }
   if (resetTip) { resetTip.classList.add('done'); setTimeout(() => resetTip.classList.remove('done'), 450); }
   spells.reset();
   time.forget();
@@ -287,6 +312,8 @@ function resetMeadow() {
   world.state.data.set(state0); world.state.touch();
   world.trees.forEach((t, i) => { if (!t || !woods0[i]) return; t.burnt = woods0[i][0]; t.frost = woods0[i][1]; t.burning = 0; t.warm = 0; t.shake = 0; world.treeChanged(t); });
   skills?.resetRound();
+  fireworksDone = false;
+  lastDestPct = '';
   tutorial?.notifyReset();
 }
 // The sandbox has the duel's dash: the same bound on a gust, as far and as fast (duel.js, RULES.dash), upward with a
@@ -402,6 +429,29 @@ function tick(dt) {
   world.slide?.(dt * pace, dt, fx, ruin?.heave);
   if (spells) spells.update(dt * pace, dt); else { blast.update(dt * pace, dt, camera.position); hole.update(dt * pace, dt, camera.position); twister.update(dt * pace, dt, camera.position); }
   fire.step(dt * pace, camera.position);
+  env.update(dt, camera);
+  if (ruin && spells && !duel && !capture) {
+    destSampleT -= dt;
+    if (destSampleT <= 0) {
+      destSampleT = 0.25;
+      const dStats = ruin.destructionStats();
+      if (destMeterEl) {
+        destMeterEl.hidden = Boolean(trials?.active) || !begun || paused;
+        const pctStr = `${dStats.pct.toFixed(1)}%`;
+        if (pctStr !== lastDestPct && destPctEl && destFillEl) {
+          lastDestPct = pctStr;
+          destPctEl.textContent = pctStr;
+          destFillEl.style.width = `${Math.min(100, dStats.pct)}%`;
+        }
+      }
+      if (!trials?.active && !fireworksDone && dStats.pct >= 95) {
+        fireworksDone = true;
+        trials?.launchFireworks?.(new THREE.Vector3(-10, 8, 28));
+        showToast('🎆 破坏度达成 100%！全村夷平烟花庆典！', 3800);
+      }
+    }
+  }
+  trials?.update(dt * pace, paused ? 0 : dt);
   // (what the Cleave's blast throws is not slowed by the Cleave's own slowing of the world: by everything else, it is)
   { const cp = cleave?.pace ?? 1; fx.update(dt * pace - time.went, cp > 0.02 ? (dt * pace) / cp - time.went : dt * pace - time.went); }
   time.after(dt * pace);
@@ -440,13 +490,13 @@ function tick(dt) {
   if (cleave) post.cleave(cleave.post);
   // (in stopped time the eye has all the time it wants to get used to a glare: the blaze over the whole view and the closing of the eye for fire ease off)
   post.heat = Math.min(1, fire.glare * 0.85 + (spells?.glare ?? 0) * 0.6) * (1 - 0.6 * time.on);
-  post.render(scene, camera, free || (third && me) || (giant?.view.k ?? 0) > 0.03 ? null : staff, SUN);
+  post.render(scene, camera, free || (third && me) || (giant?.view.k ?? 0) > 0.03 ? null : staff, air.uniforms.uSun.value);
 }
 
 // (the measuring tools were written for a figure seen from behind: these are the same handles on one seen from within)
 const head = new THREE.Vector3();
 const lab = window.lab = {
-  giant, THREE, camera, input, post, renderer, scene, timings, world, walker, clock, air, fx, fire, flames, spells, ruin, blast, hole, twister, time, quality, tutorial, skills, wizard: other, me, drill, duel, net, set third(v) { third = Boolean(v); }, get third() { return third; }, way: world.way, heightAt: world.ground, ground: world.ground, counts: world.counts,
+  giant, THREE, camera, input, post, renderer, scene, timings, world, walker, clock, air, fx, fire, flames, spells, ruin, blast, hole, twister, time, quality, tutorial, skills, env, trials, wizard: other, me, drill, duel, net, set third(v) { third = Boolean(v); }, get third() { return third; }, way: world.way, heightAt: world.ground, ground: world.ground, counts: world.counts,
   player: walker,
   follow: { get yaw() { return walker.yaw; }, set yaw(v) { walker.yaw = v; }, get pitch() { return walker.pitch; }, set pitch(v) { walker.pitch = v; }, want: 0, distance: 0, pivot: new THREE.Vector3() },
   doll: { man: { bones: { Head: { getWorldPosition: (v) => v.copy(walker.feet).setY(walker.feet.y + 1.66) } } } },
@@ -621,7 +671,7 @@ if (!capture) {
   // (in a game with the mouse let go and no menu up, they are told how to take it up again)
   const told = () => { if (grab) grab.hidden = !(begun && !paused && !locked && !menu?.shown && !testing && device !== 'pad'); };
   // (what is kept from one visit to the next)
-  const SET = { sound: true, music: true, volume: 75, quality: 'auto', unlimitedMana: false, piece: 'achaidh', menu: 'paper', behind: true, look: 2, hint: true, pad: 'auto' };
+  const SET = { sound: true, music: true, volume: 75, quality: 'auto', unlimitedMana: false, envTime: 'day', envWeather: 'clear', piece: 'achaidh', menu: 'paper', behind: true, look: 2, hint: true, pad: 'auto' };
   const VOLUMES = [0, 25, 50, 75, 100];
   const MENUS = [['paper', 'paper'], ['clicks', 'soft clicks'], ['balafon', 'a balafon'], ['off', 'none']];
   try { Object.assign(SET, JSON.parse(localStorage.getItem('small-magic.settings') ?? '{}')); } catch { /* nothing kept */ }
@@ -632,6 +682,7 @@ if (!capture) {
     if (music) { music.quiet = !SET.sound; music.off = !SET.music; music.piece = SET.piece; music.volume = vol; }
     quality.setMode(SET.quality ?? 'auto');
     skills?.setUnlimited(Boolean(SET.unlimitedMana));
+    env.apply(SET.envTime ?? 'day', SET.envWeather ?? 'clear');
     if (hint) hint.classList.toggle('off', SET.hint === false);
     third = Boolean(SET.behind) && Boolean(me) && !q.has('first');
     input.sensitivity = look0 * (LOOK[SET.look] ?? 1); input.padLook = LOOK[SET.look] ?? 1;
@@ -684,6 +735,8 @@ if (!capture) {
       lines: [
         { do: 'quality', text: 'Quality 画质', value: SET.quality === 'auto' ? `自动 (${quality.label})` : (QUALITY_MODE_LABELS[SET.quality] ?? '高') },
         !duel && skills && { do: 'manaMode', text: 'Mana 魔力机制', value: SET.unlimitedMana ? '无限 (自由沙盒)' : '正常 (蓝耗+冷却)' },
+        { do: 'envTime', text: 'Time 时段', value: ENV_TIME_LABELS[SET.envTime ?? 'day'] ?? '白昼' },
+        { do: 'envWeather', text: 'Weather 天气', value: ENV_WEATHER_LABELS[SET.envWeather ?? 'clear'] ?? '晴朗' },
         { do: 'volume', text: 'Volume 音量', value: `${SET.volume ?? 75}%` },
         { do: 'sound', text: 'Sound 音效', value: SET.sound ? 'on' : 'off' },
         dev && { do: 'menus', text: 'Menu sounds', value: MENUS.find(([k]) => k === SET.menu)?.[1] ?? 'paper', off: !SET.sound },
@@ -702,12 +755,28 @@ if (!capture) {
       text: skills ? skills.renderCodexHtml() : '<p>图鉴仅在沙盒模式可用</p>',
       lines: [BACK],
     }),
+    trials: () => {
+      const best = trials?.bestStars ?? {};
+      return {
+        title: 'Trials · 五关试炼',
+        text: '<p class="small">限定法术摧毁指定建筑冲刺三星；第 4/5 关石像守卫会巡逻修缮并震退靠近的巫师（聚拢 / 冰霜 / 爆炸等可击晕）。</p>',
+        lines: [
+          ...TRIAL_LEVELS.map((t, idx) => {
+            const s = best[t.id] ?? 0;
+            return { do: 'startTrial', rules: String(idx), text: t.title, value: `${'★'.repeat(s)}${'☆'.repeat(3 - s)} · ${t.targetName} · ${t.timeLimitSec}s` };
+          }),
+          trials?.active && { do: 'exitTrial', text: '退出试炼 · 返回自由沙盒' },
+          BACK,
+        ],
+      };
+    },
     // (in a game: stopped, or, against another player, only the mouse let go, for their page goes on)
     pause: () => ({
       title: net?.playing ? '' : 'Paused', esc: 'resume',
       lines: [
         { do: 'resume', text: 'Resume' },
         !duel && skills && { do: 'codex', text: 'Codex 法术图鉴' },
+        !duel && trials && { do: 'trials', text: 'Trials 挑战试炼 (5关)' },
         { do: 'controls', text: 'Controls' },
         { do: 'settings', text: 'Settings' },
         { do: 'leave', text: net?.playing ? 'Leave the duel' : 'Leave to the title' },
@@ -751,6 +820,10 @@ if (!capture) {
       else if (act === 'pick') pickRules(l.rules);
       else if (act === 'quality') { const i = QUALITY_MODES.indexOf(SET.quality ?? 'auto'); SET.quality = QUALITY_MODES[(i + 1) % QUALITY_MODES.length]; settle(); menu.draw(); }
       else if (act === 'manaMode') { SET.unlimitedMana = !SET.unlimitedMana; settle(); menu.draw(); }
+      else if (act === 'envTime') { env.cycleTime(); SET.envTime = env.time; settle(); menu.draw(); }
+      else if (act === 'envWeather') { env.toggleWeather(); SET.envWeather = env.weather; settle(); menu.draw(); }
+      else if (act === 'startTrial') { setPaused(false); dom.requestPointerLock?.()?.catch?.(() => {}); trials?.start(Number(l.rules) || 0); }
+      else if (act === 'exitTrial') { trials?.exit(); setPaused(false); dom.requestPointerLock?.()?.catch?.(() => {}); }
       else if (act === 'volume') { const i = VOLUMES.indexOf(SET.volume ?? 75); SET.volume = VOLUMES[(i + 1) % VOLUMES.length]; settle(); menu.draw(); }
       else if (act === 'sound') { SET.sound = !SET.sound; settle(); menu.draw(); }
       else if (act === 'music') { SET.music = !SET.music; settle(); menu.draw(); }
@@ -816,7 +889,7 @@ if (!capture) {
   document.addEventListener('visibilitychange', () => { shown = !document.hidden; if (music) music.hidden = document.hidden; if (document.hidden) setPaused(true); else run(); });
   document.addEventListener('pointerlockchange', () => {
     const now = document.pointerLockElement === dom;
-    if (locked && !now && !byPad) setPaused(true);
+    if (locked && !now && !byPad && document.getElementById('trial-result')?.hidden !== false) setPaused(true);
     // (against another player nothing stops: the menu is only laid over the fight, and goes when the mouse is taken up)
     if (menu && begun && net?.playing) { if (locked && !now) page('pause'); else if (now && menu.shown) shut(); }
     locked = now; if (now) byPad = false; told();
@@ -832,6 +905,21 @@ if (!capture) {
       else if (menu?.shown) page('codex');
       return;
     }
+    if (e.code === 'KeyT' && !e.repeat && begun && !duel && trials) {
+      e.preventDefault();
+      if (!paused) { setPaused(true); page('trials'); }
+      else if (menu?.shown && menu.page === 'trials') setPaused(false);
+      else if (menu?.shown) page('trials');
+      return;
+    }
+    if (e.code === 'KeyN' && !e.repeat && begun && !paused && !duel) {
+      env.cycleTime(); SET.envTime = env.time; settle(); showToast(`时段切换：${env.label}`, 1800);
+      return;
+    }
+    if (e.code === 'KeyU' && !e.repeat && begun && !paused && !duel) {
+      env.toggleWeather(); SET.envWeather = env.weather; settle(); showToast(`天气切换：${env.label}`, 2200);
+      return;
+    }
     if (!begun) { if (titleOn) { if (menu.key(e)) e.preventDefault(); } else if (!['F11', 'F12'].includes(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) start(false); return; }
     // (a menu over the game takes the keys; P carries on as it stopped)
     if (menu?.shown) { if (e.code === 'KeyP' && !e.repeat) { if (paused) setPaused(false); else if (net?.playing) shut(); } else if (menu.key(e)) e.preventDefault(); return; }
@@ -842,7 +930,7 @@ if (!capture) {
     // (which rules: against the game's own rival, anyone's keys; against a player, the room's maker's)
     if (dev && duel && KEYS[e.code] && !e.repeat && (!net.playing || net.state.maker)) pickRules(KEYS[e.code]);
   });
-  addEventListener('mousedown', (e) => { if (e.target?.closest?.('#tutorial')) return; useDevice('keys'); if (!begun) { if (!titleOn) start(false); } else if (paused) { if (!menu) { dom.requestPointerLock?.()?.catch?.(() => {}); setPaused(false); } } else if (!locked && !menu?.shown && !testing) dom.requestPointerLock?.()?.catch?.(() => {}); });
+  addEventListener('mousedown', (e) => { if (e.target?.closest?.('#tutorial, #trial-result')) return; useDevice('keys'); if (!begun) { if (!titleOn) start(false); } else if (paused) { if (!menu) { dom.requestPointerLock?.()?.catch?.(() => {}); setPaused(false); } } else if (!locked && !menu?.shown && !testing) dom.requestPointerLock?.()?.catch?.(() => {}); });
   // A pad, looked at every frame, even while the game is stopped: any of its buttons says it is what is in hand; in a
   // menu its d-pad or left stick moves, its bottom button chooses and its right one goes back; and Start stops the
   // game and starts it again (against another player, lays the menu over the fight and takes it off).

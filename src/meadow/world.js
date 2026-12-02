@@ -1290,6 +1290,24 @@ export async function createWorld({ air, scene, say, turn }) {
         }
       }
     },
+    setAtmosphere({ sunDir, zenith, horizon, sunCol, skyCol, haze, hazeSun, cloud, cloudMid, cloudShade, airK } = {}) {
+      if (sunDir) {
+        U.uSun.value.copy(sunDir).normalize();
+        lamp.position.copy(U.uSun.value).multiplyScalar(160).add(V(HOME[0], 0, HOME[1]));
+        lamp.shadow.camera.updateProjectionMatrix();
+      }
+      if (sunCol) U.uSunCol.value.copy(sunCol);
+      if (skyCol) U.uSkyCol.value.copy(skyCol);
+      if (haze) U.uHaze.value.copy(haze);
+      if (hazeSun) U.uHazeSun.value.copy(hazeSun);
+      if (airK !== undefined) U.uAirK.value = airK;
+      const su = sky.material.uniforms;
+      if (zenith) su.uZenith.value.copy(zenith);
+      if (horizon) su.uHorizon.value.copy(horizon);
+      if (cloud) su.uCloud.value.copy(cloud);
+      if (cloudMid) su.uCloudMid.value.copy(cloudMid);
+      if (cloudShade) su.uCloudShade.value.copy(cloudShade);
+    },
   });
   // (asked afresh each time: a number copied once would never change)
   Object.defineProperty(world_, 'bared', { get: () => kindMap.bares?.length ?? 0 });
