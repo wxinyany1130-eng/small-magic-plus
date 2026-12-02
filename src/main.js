@@ -42,6 +42,7 @@ import { createGiant } from './giant.js';
 import { TUTORIAL_STEPS } from './data/game-config.js';
 import { createQuality, QUALITY_MODES, QUALITY_MODE_LABELS } from './quality.js';
 import { createTutorial } from './tutorial.js';
+import { createSkills } from './skills.js';
 
 const q = new URLSearchParams(location.search);
 const capture = q.has('capture'), testing = q.has('patch-test');
@@ -201,7 +202,41 @@ const tutorial = !capture && !duelling ? createTutorial({
   steps: TUTORIAL_STEPS,
   onToast: showToast,
 }) : null;
-const spells = staff && !duelling ? createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, scene, camera, walker, dom: renderer.domElement, onSelect: (i) => spellsBar.select(i) }) : null;
+const manaBarEl = document.getElementById('mana-bar');
+const manaFillEl = manaBarEl?.querySelector('.fill');
+const manaTxtEl = manaBarEl?.querySelector('.txt');
+const comboBannerEl = document.getElementById('combo-banner');
+let comboTimer = 0;
+function showComboBanner(recipe, firstTime) {
+  if (!comboBannerEl || capture) return;
+  clearTimeout(comboTimer);
+  comboBannerEl.className = recipe.isEasterEgg ? 'egg' : '';
+  comboBannerEl.innerHTML = `${firstTime ? '★ 新发现' : '✦ 触发'}${recipe.isEasterEgg ? '隐藏彩蛋组合' : '组合技'}：<b>${recipe.name}</b><br><small>${recipe.effectDesc}</small>`;
+  comboBannerEl.hidden = false;
+  comboTimer = setTimeout(() => { comboBannerEl.hidden = true; }, 3400);
+}
+const skills = !duelling ? createSkills({
+  onLevelUp: (spec, lv) => {
+    sound?.cue('levelUp', { level: lv });
+    showToast(`★ ${spec.nameZh} Lv${lv}：${spec.levels?.[lv - 1]?.vfxNote ?? ''}`, 2800);
+  },
+  onCombo: (recipe, firstTime, atPos) => {
+    sound?.cue('combo', { id: recipe.id });
+    showComboBanner(recipe, firstTime);
+    spells?.triggerComboEffect?.(recipe, atPos);
+  },
+}) : null;
+if (manaBarEl) manaBarEl.hidden = Boolean(duelling) || capture;
+const spells = staff && !duelling ? createSpells({
+  world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, scene, camera, walker,
+  dom: renderer.domElement,
+  skills,
+  onSkillFeedback: (fb) => {
+    if (fb.reason === 'cooldown') showToast(`${fb.label ?? fb.key} 冷却中（剩余 ${fb.remaining.toFixed(1)}s）`, 1400);
+    else if (fb.reason === 'mana') showToast(`魔力不足（需要 ${Math.ceil(fb.cost)} MP）`, 1400);
+  },
+  onSelect: (i) => spellsBar.select(i),
+}) : null;
 spellsBar.select(spells?.selected ?? 0);
 fitting.push(() => post.resize());
 lap('staff');
@@ -251,6 +286,7 @@ function resetMeadow() {
   fire.reset();
   world.state.data.set(state0); world.state.touch();
   world.trees.forEach((t, i) => { if (!t || !woods0[i]) return; t.burnt = woods0[i][0]; t.frost = woods0[i][1]; t.burning = 0; t.warm = 0; t.shake = 0; world.treeChanged(t); });
+  skills?.resetRound();
   tutorial?.notifyReset();
 }
 // The sandbox has the duel's dash: the same bound on a gust, as far and as fast (duel.js, RULES.dash), upward with a
@@ -373,7 +409,19 @@ function tick(dt) {
   if (begun && !paused) tutorial?.update({ walker, spells });
   sound?.update(dt, { blast, hole, twister, time, ruin, camera, fire, cast: duel ? duel.cast : spells?.cast, theirs: duel?.theirs, world, walker });
   // (the rim of the spell in hand fills as it is gathered, and stands full while it is poured or held open)
-  if (spells) { spellsBar.charge(spells.uiCharge); }
+  if (spells && skills) {
+    spellsBar.charge(spells.uiCharge);
+    const snap = skills.snapshot();
+    spellsBar.updateSkills(snap);
+    if (manaBarEl && manaFillEl && manaTxtEl) {
+      const pct = snap.unlimited ? 100 : Math.max(0, Math.min(100, Math.round((snap.mana / snap.maxMana) * 100)));
+      const txt = snap.unlimited ? '∞ / ∞' : `${Math.round(snap.mana)} / ${snap.maxMana}${snap.surge ? ' ↑' : ''}`;
+      if (manaTxtEl.textContent !== txt) manaTxtEl.textContent = txt;
+      manaFillEl.style.width = `${pct}%`;
+      manaBarEl.classList.toggle('low', !snap.unlimited && snap.mana < 20);
+      manaBarEl.classList.toggle('surge', snap.surge && !snap.unlimited);
+    }
+  } else if (spells) { spellsBar.charge(spells.uiCharge); }
   // (the day goes dark red for a blast being gathered, and violet for a singularity)
   // (and the grey of a storm for a whirlwind)
   // (and the cold silver of stopped time, gold while it is wound back)
@@ -398,7 +446,7 @@ function tick(dt) {
 // (the measuring tools were written for a figure seen from behind: these are the same handles on one seen from within)
 const head = new THREE.Vector3();
 const lab = window.lab = {
-  giant, THREE, camera, input, post, renderer, scene, timings, world, walker, clock, air, fx, fire, flames, spells, ruin, blast, hole, twister, time, quality, tutorial, wizard: other, me, drill, duel, net, set third(v) { third = Boolean(v); }, get third() { return third; }, way: world.way, heightAt: world.ground, ground: world.ground, counts: world.counts,
+  giant, THREE, camera, input, post, renderer, scene, timings, world, walker, clock, air, fx, fire, flames, spells, ruin, blast, hole, twister, time, quality, tutorial, skills, wizard: other, me, drill, duel, net, set third(v) { third = Boolean(v); }, get third() { return third; }, way: world.way, heightAt: world.ground, ground: world.ground, counts: world.counts,
   player: walker,
   follow: { get yaw() { return walker.yaw; }, set yaw(v) { walker.yaw = v; }, get pitch() { return walker.pitch; }, set pitch(v) { walker.pitch = v; }, want: 0, distance: 0, pivot: new THREE.Vector3() },
   doll: { man: { bones: { Head: { getWorldPosition: (v) => v.copy(walker.feet).setY(walker.feet.y + 1.66) } } } },
@@ -573,7 +621,7 @@ if (!capture) {
   // (in a game with the mouse let go and no menu up, they are told how to take it up again)
   const told = () => { if (grab) grab.hidden = !(begun && !paused && !locked && !menu?.shown && !testing && device !== 'pad'); };
   // (what is kept from one visit to the next)
-  const SET = { sound: true, music: true, volume: 75, quality: 'auto', piece: 'achaidh', menu: 'paper', behind: true, look: 2, hint: true, pad: 'auto' };
+  const SET = { sound: true, music: true, volume: 75, quality: 'auto', unlimitedMana: false, piece: 'achaidh', menu: 'paper', behind: true, look: 2, hint: true, pad: 'auto' };
   const VOLUMES = [0, 25, 50, 75, 100];
   const MENUS = [['paper', 'paper'], ['clicks', 'soft clicks'], ['balafon', 'a balafon'], ['off', 'none']];
   try { Object.assign(SET, JSON.parse(localStorage.getItem('small-magic.settings') ?? '{}')); } catch { /* nothing kept */ }
@@ -583,6 +631,7 @@ if (!capture) {
     if (sound) { sound.quiet = !SET.sound; sound.volume = vol; }
     if (music) { music.quiet = !SET.sound; music.off = !SET.music; music.piece = SET.piece; music.volume = vol; }
     quality.setMode(SET.quality ?? 'auto');
+    skills?.setUnlimited(Boolean(SET.unlimitedMana));
     if (hint) hint.classList.toggle('off', SET.hint === false);
     third = Boolean(SET.behind) && Boolean(me) && !q.has('first');
     input.sensitivity = look0 * (LOOK[SET.look] ?? 1); input.padLook = LOOK[SET.look] ?? 1;
@@ -634,6 +683,7 @@ if (!capture) {
       title: 'Settings',
       lines: [
         { do: 'quality', text: 'Quality 画质', value: SET.quality === 'auto' ? `自动 (${quality.label})` : (QUALITY_MODE_LABELS[SET.quality] ?? '高') },
+        !duel && skills && { do: 'manaMode', text: 'Mana 魔力机制', value: SET.unlimitedMana ? '无限 (自由沙盒)' : '正常 (蓝耗+冷却)' },
         { do: 'volume', text: 'Volume 音量', value: `${SET.volume ?? 75}%` },
         { do: 'sound', text: 'Sound 音效', value: SET.sound ? 'on' : 'off' },
         dev && { do: 'menus', text: 'Menu sounds', value: MENUS.find(([k]) => k === SET.menu)?.[1] ?? 'paper', off: !SET.sound },
@@ -647,10 +697,21 @@ if (!capture) {
         BACK,
       ],
     }),
+    codex: () => ({
+      title: 'Spell Codex · 法术图鉴',
+      text: skills ? skills.renderCodexHtml() : '<p>图鉴仅在沙盒模式可用</p>',
+      lines: [BACK],
+    }),
     // (in a game: stopped, or, against another player, only the mouse let go, for their page goes on)
     pause: () => ({
       title: net?.playing ? '' : 'Paused', esc: 'resume',
-      lines: [{ do: 'resume', text: 'Resume' }, { do: 'controls', text: 'Controls' }, { do: 'settings', text: 'Settings' }, { do: 'leave', text: net?.playing ? 'Leave the duel' : 'Leave to the title' }],
+      lines: [
+        { do: 'resume', text: 'Resume' },
+        !duel && skills && { do: 'codex', text: 'Codex 法术图鉴' },
+        { do: 'controls', text: 'Controls' },
+        { do: 'settings', text: 'Settings' },
+        { do: 'leave', text: net?.playing ? 'Leave the duel' : 'Leave to the title' },
+      ],
     }),
     credits: () => ({
       title: 'Credits',
@@ -662,9 +723,9 @@ if (!capture) {
   let warming = false, seekT = 0;
   const seek = document.getElementById('seek');
   const seekSay = (text, ms = 0) => { if (!seek) return; clearTimeout(seekT); seek.hidden = !text; seek.textContent = text ?? ''; seek.classList.toggle('here', ms > 0); if (ms) seekT = setTimeout(() => { seek.hidden = true; }, ms); };
-  const page = (to) => { document.body.classList.toggle('blurred', to !== 'main' && !net?.playing); document.body.classList.toggle('menued', begun); if (begun) { deaf = true; if (duel) duel.deaf = true; spells?.release(); } menu.show(to); told(); };
+  const page = (to) => { lobby.classList.toggle('wide', to === 'codex'); document.body.classList.toggle('blurred', to !== 'main' && !net?.playing); document.body.classList.toggle('menued', begun); if (begun) { deaf = true; if (duel) duel.deaf = true; spells?.release(); } menu.show(to); told(); };
   // (the menu taken off a game that goes on: the keys are the wizard's again, and nothing typed meanwhile is cast)
-  const shut = () => { menu.hide(); document.body.classList.remove('blurred', 'menued'); deaf = false; input.hush = true; if (duel) { duel.deaf = false; duel.forget(); } told(); };
+  const shut = () => { lobby.classList.remove('wide'); menu.hide(); document.body.classList.remove('blurred', 'menued'); deaf = false; input.hush = true; if (duel) { duel.deaf = false; duel.forget(); } told(); };
   // Out of a game, back to the title. (The sandbox is a different loading of the page: it is left by loading the other.)
   const leave = () => {
     if (!duel) { const u = new URL(location.href); u.searchParams.delete('sandbox'); location.href = u.toString(); return; }
@@ -675,7 +736,7 @@ if (!capture) {
     toTitle('main');
   };
   const menu = !testing ? createMenu({
-    root: lobby, name: '<span class="logo" role="img" aria-label="Small Magic"></span>', under: duel ? 'a duel of wizards' : 'a meadow, and eight spells', pages,
+    root: lobby, name: '<span class="logo" role="img" aria-label="Small Magic"></span>', under: duel ? 'a duel of wizards' : 'a meadow, and twelve spells', pages,
     hear: (what, l) => { if (l?.do !== 'menus') sound?.cue('menu', { set: SET.menu, what: what === 'choose' && ['practise', 'friend', 'quick', 'sandbox'].includes(l?.do) ? 'start' : what }); },
     act: (l) => {
       const act = l.do;
@@ -689,6 +750,7 @@ if (!capture) {
       else if (act === 'sandbox') { const u = new URL(location.href); u.searchParams.set('sandbox', ''); location.href = u.toString().replace('sandbox=', 'sandbox'); }
       else if (act === 'pick') pickRules(l.rules);
       else if (act === 'quality') { const i = QUALITY_MODES.indexOf(SET.quality ?? 'auto'); SET.quality = QUALITY_MODES[(i + 1) % QUALITY_MODES.length]; settle(); menu.draw(); }
+      else if (act === 'manaMode') { SET.unlimitedMana = !SET.unlimitedMana; settle(); menu.draw(); }
       else if (act === 'volume') { const i = VOLUMES.indexOf(SET.volume ?? 75); SET.volume = VOLUMES[(i + 1) % VOLUMES.length]; settle(); menu.draw(); }
       else if (act === 'sound') { SET.sound = !SET.sound; settle(); menu.draw(); }
       else if (act === 'music') { SET.music = !SET.music; settle(); menu.draw(); }
@@ -763,6 +825,13 @@ if (!capture) {
     useDevice('keys');
     if (e.code === 'KeyH' && !e.repeat) { SET.hint = SET.hint === false; settle(); if (menu?.shown) menu.draw(); }
     if (e.code === 'F1' && !e.repeat && begun && !paused) { e.preventDefault(); tutorial?.skip(); return; }
+    if (e.code === 'KeyC' && !e.repeat && begun && !duel && skills) {
+      e.preventDefault();
+      if (!paused) { setPaused(true); page('codex'); }
+      else if (menu?.shown && menu.page === 'codex') setPaused(false);
+      else if (menu?.shown) page('codex');
+      return;
+    }
     if (!begun) { if (titleOn) { if (menu.key(e)) e.preventDefault(); } else if (!['F11', 'F12'].includes(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) start(false); return; }
     // (a menu over the game takes the keys; P carries on as it stopped)
     if (menu?.shown) { if (e.code === 'KeyP' && !e.repeat) { if (paused) setPaused(false); else if (net?.playing) shut(); } else if (menu.key(e)) e.preventDefault(); return; }

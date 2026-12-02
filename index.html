@@ -120,7 +120,18 @@
       #fps { position: fixed; right: 3.4vh; top: 7.4vh; pointer-events: none; color: #f6ead0; font: 1.45vh/1 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; letter-spacing: 0.14em; text-transform: uppercase; text-shadow: 0 0.1vh 0.5vh rgba(6, 4, 16, 0.8); opacity: 0.78; font-variant-numeric: tabular-nums; }
       body.titled #fps, body.menued #fps, body.shot #fps { display: none; }
       #toast { position: fixed; left: 50%; top: 10.5vh; transform: translateX(-50%); z-index: 6; padding: 0.85vh 2vh; border-radius: 0.6vh; background: rgba(17, 12, 34, 0.84); border: 1px solid rgba(241, 217, 164, 0.45); color: #fff1cf; font: 1.55vh/1.2 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Microsoft YaHei', sans-serif; letter-spacing: 0.08em; pointer-events: none; text-shadow: 0 0.1vh 0.4vh rgba(0, 0, 0, 0.8); transition: opacity 0.25s; }
-      #tutorial { position: fixed; left: 3vh; top: 15.8vh; z-index: 3; width: min(310px, 28vw); padding: 1.2vh 1.5vh; border-radius: 0.8vh; background: rgba(17, 12, 34, 0.76); border: 1px solid rgba(241, 217, 164, 0.34); box-shadow: 0 0.6vh 2vh rgba(6, 4, 16, 0.45); color: #f6ead0; font: 1.4vh/1.45 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Microsoft YaHei', sans-serif; pointer-events: auto; backdrop-filter: blur(4px); }
+      #combo-banner { position: fixed; left: 50%; top: 15.5vh; transform: translateX(-50%); z-index: 6; padding: 1.05vh 2.5vh; border-radius: 0.7vh; background: linear-gradient(135deg, rgba(22, 16, 42, 0.92), rgba(45, 29, 70, 0.9)); border: 1px solid rgba(255, 224, 130, 0.75); box-shadow: 0 0.6vh 2.4vh rgba(255, 198, 92, 0.35); color: #fff4cc; font: 1.7vh/1.35 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Microsoft YaHei', sans-serif; text-align: center; pointer-events: none; letter-spacing: 0.06em; }
+      #combo-banner.egg { border-color: rgba(125, 255, 154, 0.85); box-shadow: 0 0.6vh 2.4vh rgba(125, 255, 154, 0.35); color: #e2ffe8; }
+      #combo-banner b { font-size: 1.12em; color: #ffe28a; }
+      #combo-banner.egg b { color: #9effb3; }
+      #mana-bar { position: fixed; left: 3vh; top: 12.6vh; width: min(230px, 24vw); height: 2.1vh; min-height: 16px; border-radius: 999px; background: rgba(14, 10, 28, 0.8); border: 1px solid rgba(164, 218, 255, 0.42); box-shadow: 0 0.2vh 0.8vh rgba(6, 4, 16, 0.5); overflow: hidden; pointer-events: none; }
+      #mana-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; width: var(--m, 100%); background: linear-gradient(90deg, #3c8bff, #6be5ff); transition: width 0.12s linear; }
+      #mana-bar.low { border-color: rgba(255, 110, 110, 0.85); box-shadow: 0 0 1.2vh rgba(255, 90, 90, 0.65); }
+      #mana-bar.low .fill { background: linear-gradient(90deg, #ff4b4b, #ff9966); }
+      #mana-bar.surge { border-color: rgba(140, 255, 150, 0.85); box-shadow: 0 0 1.2vh rgba(125, 255, 90, 0.45); }
+      #mana-bar.surge .fill { background: linear-gradient(90deg, #43d97c, #9cff88); }
+      #mana-bar .txt { position: relative; z-index: 1; display: grid; place-items: center; height: 100%; font: 600 1.25vh/1 'Palatino Linotype', 'Microsoft YaHei', sans-serif; color: #f6fbff; text-shadow: 0 0.1vh 0.4vh rgba(6, 4, 16, 0.95); letter-spacing: 0.08em; }
+      #tutorial { position: fixed; left: 3vh; top: 16.4vh; z-index: 3; width: min(310px, 28vw); padding: 1.2vh 1.5vh; border-radius: 0.8vh; background: rgba(17, 12, 34, 0.76); border: 1px solid rgba(241, 217, 164, 0.34); box-shadow: 0 0.6vh 2vh rgba(6, 4, 16, 0.45); color: #f6ead0; font: 1.4vh/1.45 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Microsoft YaHei', sans-serif; pointer-events: auto; backdrop-filter: blur(4px); }
       #tutorial .tut-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.7vh; font-size: 1.35vh; color: #f1d9a4; letter-spacing: 0.06em; }
       #tutorial .tut-head button { background: rgba(241, 217, 164, 0.12); border: 1px solid rgba(241, 217, 164, 0.35); color: #f1d9a4; border-radius: 0.4vh; padding: 0.25vh 0.7vh; font-size: 1.2vh; cursor: pointer; }
       #tutorial .tut-head button:hover { background: rgba(241, 217, 164, 0.24); }
@@ -132,7 +143,33 @@
       #tutorial .tut-item.cur .tut-box { border-color: #ffd98a; background: rgba(255, 217, 138, 0.18); }
       #tutorial .tut-item.done .tut-box { border-color: #7dff5a; background: rgba(125, 255, 90, 0.18); }
       #tutorial .tut-fb { margin-top: 0.65vh; font-size: 1.25vh; color: #ffd98a; text-align: right; }
-      body.titled #tutorial, body.menued #tutorial, body.shot #tutorial, body.titled #toast, body.shot #toast { display: none; }
+      body.titled #tutorial, body.menued #tutorial, body.shot #tutorial, body.titled #toast, body.menued #toast, body.shot #toast, body.titled #mana-bar, body.menued #mana-bar, body.shot #mana-bar, body.titled #combo-banner, body.menued #combo-banner, body.shot #combo-banner { display: none; }
+      #lobby.wide .col { top: 6.5vh; width: min(1140px, 90vw); }
+      #lobby.wide .body { margin-top: 2vh; }
+      .codex-wrap { max-height: 55vh; overflow-y: auto; padding-right: 1vh; margin: 0 0 1.8vh 1.6vh; color: #f6ead0; font-family: 'Palatino Linotype', 'Microsoft YaHei', sans-serif; }
+      .codex-sec { margin: 0.8vh 0 1vh; font-size: 1.65vh; letter-spacing: 0.1em; color: #ffe2a0; border-bottom: 1px solid rgba(241, 217, 164, 0.25); padding-bottom: 0.4vh; }
+      .codex-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1vh; margin-bottom: 1.6vh; }
+      .codex-card { padding: 1vh 1.2vh; border-radius: 0.7vh; background: rgba(17, 12, 34, 0.78); border: 1px solid rgba(241, 217, 164, 0.28); font-size: 1.35vh; line-height: 1.4; }
+      .codex-head { display: flex; align-items: center; gap: 0.6em; margin-bottom: 0.4vh; }
+      .codex-cap { display: inline-grid; place-items: center; width: 1.55em; height: 1.55em; border-radius: 50%; background: rgba(241, 217, 164, 0.16); border: 1px solid rgba(241, 217, 164, 0.55); font-size: 0.9em; color: #ffe2a0; flex-shrink: 0; }
+      .codex-title { font-weight: 600; color: #fff4d6; flex: 1; }
+      .codex-title small { opacity: 0.68; font-weight: normal; }
+      .codex-lv { padding: 0.12em 0.5em; border-radius: 0.4em; font-size: 0.84em; background: rgba(255, 255, 255, 0.08); color: #e2d4b7; }
+      .codex-lv.lv2 { background: rgba(255, 214, 102, 0.24); color: #ffe28a; }
+      .codex-lv.lv3 { background: rgba(185, 130, 255, 0.28); color: #f6d4ff; }
+      .codex-meta { font-size: 0.88em; color: #9dd8ff; margin-bottom: 0.35vh; }
+      .codex-desc { opacity: 0.86; font-size: 0.9em; }
+      .codex-vfx { margin-top: 0.35vh; color: #ffd98a; font-size: 0.86em; }
+      .combo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1vh; }
+      .combo-card { padding: 1vh 1.2vh; border-radius: 0.7vh; background: rgba(20, 14, 38, 0.82); border: 1px solid rgba(241, 217, 164, 0.28); font-size: 1.35vh; line-height: 1.45; }
+      .combo-card.found { border-color: rgba(125, 255, 154, 0.52); }
+      .combo-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4vh; font-weight: 600; color: #fff2cf; }
+      .combo-badge { font-size: 0.82em; padding: 0.1em 0.5em; border-radius: 0.4em; background: rgba(255, 255, 255, 0.08); color: #c7bba0; }
+      .combo-badge.on { background: rgba(125, 255, 90, 0.22); color: #a7ff9e; }
+      .combo-ing { color: #ffd98a; font-size: 0.9em; margin-bottom: 0.25vh; }
+      .combo-riddle { font-style: italic; opacity: 0.78; color: #dfd4bd; }
+      .combo-desc { opacity: 0.88; font-size: 0.9em; }
+      .combo-eff { color: #9cf59c; font-size: 0.88em; margin-top: 0.25vh; }
       #aim { position: fixed; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: rgba(255, 255, 255, 0.8); box-shadow: 0 0 4px rgba(0, 20, 60, 0.6); pointer-events: none; }
 
       /* The spells: a row of medallions at the top left (src/hud.js draws them). Each is a dark disc with a fine gold
@@ -172,6 +209,11 @@
       #spells i { position: absolute; left: 50%; bottom: calc(var(--s) * -0.14); width: calc(var(--s) * 0.3); height: calc(var(--s) * 0.3); margin-left: calc(var(--s) * -0.15); border-radius: 50%;
         background: #110c22; box-shadow: inset 0 0 0 1px rgba(241, 217, 164, 0.55); color: #f1d9a4; font: normal calc(var(--s) * 0.19) / calc(var(--s) * 0.3) Georgia, 'Times New Roman', serif; text-align: center; }
       #spells .on i { box-shadow: inset 0 0 0 1px var(--c); color: #fff6dc; }
+      #spells .spell .lv { position: absolute; right: calc(var(--s) * -0.1); top: calc(var(--s) * -0.1); z-index: 3; padding: 0.12em 0.38em; border-radius: 999px; background: rgba(17, 12, 34, 0.92); border: 1px solid #ffd266; color: #ffe89e; font: 700 calc(var(--s) * 0.18)/1.1 'Palatino Linotype', sans-serif; box-shadow: 0 0 0.5vh rgba(255, 210, 102, 0.55); }
+      #spells .spell .lv.lv3 { border-color: #df9eff; color: #f6dbff; box-shadow: 0 0 0.6vh rgba(210, 130, 255, 0.7); }
+      #spells .spell .cd { position: absolute; inset: 0; z-index: 2; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(to top, rgba(10, 7, 22, 0.82) calc(var(--cd, 0) * 100%), rgba(10, 7, 22, 0.35) calc(var(--cd, 0) * 100%)); }
+      #spells .spell .cd-t { color: #fff7e2; font: 700 calc(var(--s) * 0.28)/1 Georgia, serif; text-shadow: 0 0 0.6vh #080514, 0 0.1vh 0.3vh #080514; font-variant-numeric: tabular-nums; }
+      #spells .spell.on-cd { opacity: 0.58; }
       #spells .name { margin: calc(var(--s) * 0.34) 0 0 calc(var(--s) * 0.08); color: #f6ead0; font: calc(var(--s) * 0.3) / 1 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; letter-spacing: 0.34em; text-transform: uppercase;
         text-shadow: 0 0 0.9vh var(--c), 0 0 0.5vh rgba(8, 5, 20, 0.9), 0 0.1vh 0.2vh rgba(8, 5, 20, 0.9); }
       #spells .name.in { animation: named 0.5s ease both; }
@@ -212,10 +254,12 @@
     <div id="fps" hidden>-- FPS</div>
     <div id="tutorial" hidden></div>
     <div id="toast" hidden></div>
+    <div id="mana-bar" hidden><div class="fill"></div><span class="txt">100 / 100</span></div>
+    <div id="combo-banner" hidden></div>
     <div id="grab" hidden>Click to play</div>
     <div id="seek" hidden>Looking for a rival</div>
     <div id="cut-tip" hidden>Drag to cut</div>
-    <div id="hint">WASD move &middot; Shift dashes, hold to sprint &middot; Space jump &middot; Left button casts, hold for more<br>1&ndash;9, 0, -, = or wheel changes 12 spells &middot; V changes the view &middot; P/Esc pauses &middot; H hides this</div>
+    <div id="hint">WASD move &middot; Shift dashes, hold to sprint &middot; Space jump &middot; Left button casts, hold for more<br>1&ndash;9, 0, -, = or wheel changes 12 spells &middot; C 图鉴 &middot; V view &middot; P/Esc pause &middot; H hides this</div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

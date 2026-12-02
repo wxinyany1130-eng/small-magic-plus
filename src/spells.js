@@ -34,15 +34,15 @@ export const SPELLS = [
 ].filter((s) => s.key !== 'colossus' || COLOSSUS);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, scene, camera, walker, dom, onSelect }) {
+export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, scene, camera, walker, dom, skills = null, onSkillFeedback = null, onSelect }) {
   const U = air.uniforms, rnd = fx.rnd, cols = SPELLS.map((s) => new THREE.Color(s.colour));
   const dir = V(0, 0, -1), tip = V(0, 0, 0), tmp = V(0, 0, 0), flat = V(0, 0, 0);
   const bolts = [], gusts = [], flash = { x: 0, y: -999, z: 0, power: 0, r: 1, c: [1, 1, 1] }, shock = { x: 0, z: 0, r: 1, power: 0 };
-  let selected = 0, down = false, hold = 0, sealPower = 0, cooldown = 0, kick = 0, beamPower = 0, beamKind = 'frost', channel = false, tether = false, leash = false;
+  let selected = 0, down = false, wasDown = false, hold = 0, sealPower = 0, cooldown = 0, kick = 0, beamPower = 0, beamKind = 'frost', channel = false, tether = false, leash = false;
   let wasFullCharge = false, fullChargeShake = 0, pourHitT = 0, lastBlastPhase = 'idle', curUiCharge = 0;
   const hitCounts = { wood: 0, stone: 0, grass: 0, air: 0, fullCharge: 0, iceShatter: 0 };
   const beamTo = V(0, 0, -1);
-  const select = (i) => { if (time && time.phase !== 'idle' && ((i % SPELLS.length) + SPELLS.length) % SPELLS.length !== selected) time.end(); if (channel) { channel = false; blast.cancel(); } if (tether) { tether = false; hole.release(); } if (leash) { leash = false; twister.release(); } cleave?.cancel(); if (giant?.busy && giant.phase !== 'after') giant.clear(); selected = ((i % SPELLS.length) + SPELLS.length) % SPELLS.length; hold = 0; wasFullCharge = false; onSelect?.(selected); };
+  const select = (i) => { if (time && time.phase !== 'idle' && ((i % SPELLS.length) + SPELLS.length) % SPELLS.length !== selected) time.end(); if (channel) { channel = false; blast.cancel(); } if (tether) { tether = false; hole.release(); } if (leash) { leash = false; twister.release(); } cleave?.cancel(); if (giant?.busy && giant.phase !== 'after') giant.clear(); selected = ((i % SPELLS.length) + SPELLS.length) % SPELLS.length; hold = 0; wasFullCharge = false; wasDown = false; onSelect?.(selected); };
   if (dom) {
     dom.addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === dom) down = true; });
     addEventListener('mouseup', (e) => { if (e.button === 0) down = false; });
@@ -53,6 +53,101 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
   let heard = null;
   const cast = { key: 'fire', holding: false, charge: 0, pour: null, target: null, spread: 0, water: false };
   const lamp = (i, x, y, z, r, c, power) => { if (power > 0.004) lit = true; U.uLamp.value[i].set(x, y, z, r); U.uLampCol.value[i].set(c[0] * power, c[1] * power, c[2] * power); };
+
+  const groveGroup = new THREE.Group();
+  scene?.add(groveGroup);
+  function clearGrove() {
+    while (groveGroup.children.length) {
+      const g = groveGroup.children.pop();
+      g.traverse?.((c) => {
+        if (c.isMesh) {
+          c.geometry?.dispose?.();
+          c.material?.dispose?.();
+        }
+      });
+    }
+  }
+
+  function triggerComboEffect(recipe, rawPos = null) {
+    if (!recipe) return;
+    flat.set(dir.x, 0, dir.z);
+    if (flat.lengthSq() < 1e-4) flat.set(0, 0, -1);
+    else flat.normalize();
+    const p = rawPos ? V(rawPos.x, rawPos.y, rawPos.z) : walker.feet.clone().addScaledVector(flat, 10);
+    p.y = Math.max(world.ground(p.x, p.z), world.water);
+
+    if (recipe.id === 'fire_tornado') {
+      fire.ignite(p.x, p.z, 9, 1.0);
+      ruin?.blast?.(p, 9.5, 1.35);
+      for (let i = 0; i < 75; i++) {
+        const a = (i / 75) * Math.PI * 6, r = 0.6 + (i / 75) * 4.5, h = (i / 75) * 14;
+        fx.spawn({ kind: i % 2 ? 0 : 1, x: p.x + Math.cos(a) * r, y: p.y + h * 0.45, z: p.z + Math.sin(a) * r, vx: -Math.sin(a) * 6, vy: 5 + 6 * Math.random(), vz: Math.cos(a) * 6, life: 0.9 + 0.6 * Math.random(), size: [0.35, 0.08], colour: [1, 0.64, 0.14] });
+      }
+      Object.assign(flash, { x: p.x, y: p.y + 3, z: p.z, power: 1, r: 22, c: [2.6, 1.05, 0.25] });
+    } else if (recipe.id === 'singularity_explosion') {
+      ruin?.blast?.(p, 18, 2.35);
+      fullChargeShake = Math.max(fullChargeShake, 0.9);
+      for (let i = 0; i < 90; i++) {
+        const a = Math.random() * 6.283, sp = 8 + 16 * Math.random();
+        fx.spawn({ kind: 1, x: p.x, y: p.y + 1.2, z: p.z, vx: Math.cos(a) * sp, vy: 2 + 12 * Math.random(), vz: Math.sin(a) * sp, life: 0.75 + 0.5 * Math.random(), size: [0.09, 0.02], colour: i % 2 ? [0.76, 0.45, 1] : [1, 0.86, 0.4], grav: -8 });
+      }
+      Object.assign(flash, { x: p.x, y: p.y + 2, z: p.z, power: 1, r: 26, c: [1.8, 0.9, 2.6] });
+      Object.assign(shock, { x: p.x, z: p.z, r: 14, power: 1 });
+    } else if (recipe.id === 'blizzard') {
+      world.mark(p.x, p.z, 12, 1, 1.0);
+      ruin?.freezeAt?.(p, 12, 11.5);
+      fire.quench(p.x, p.z, 12);
+      for (let i = 0; i < 90; i++) {
+        const a = Math.random() * 6.283, r = 1 + 10 * Math.random(), sp = 4 + 8 * Math.random();
+        fx.spawn({ kind: i % 3 === 0 ? 2 : 3, x: p.x + Math.cos(a) * r, y: p.y + 0.4 + Math.random() * 4.5, z: p.z + Math.sin(a) * r, vx: -Math.sin(a) * sp, vy: rnd(1.5), vz: Math.cos(a) * sp, life: 1.0 + 0.6 * Math.random(), size: [0.16, 0.04], colour: [0.76, 0.94, 1], alpha: 0.65 });
+      }
+      Object.assign(flash, { x: p.x, y: p.y + 2, z: p.z, power: 0.85, r: 18, c: [0.55, 1.3, 2.2] });
+    } else if (recipe.id === 'ancient_grove') {
+      fire.regrow(p.x, p.z, 16, 4.0);
+      world.mark(p.x, p.z, 16, 3, 1.5);
+      ruin?.thawAt?.(p, 16);
+      skills?.restoreMana?.(30);
+      for (let t = 1; t < world.trees.length; t++) {
+        const tree = world.trees[t];
+        if (Math.hypot(tree.x - p.x, tree.z - p.z) < 22) {
+          tree.burnt = 0; tree.frost = 0; tree.burning = 0; world.treeChanged(tree);
+        }
+      }
+      if (scene) {
+        const leafColors = ['#4f9a38', '#68b845', '#90cc4e'];
+        for (let k = 0; k < 3; k++) {
+          const ang = (k / 3) * Math.PI * 2 + 0.4, rad = 5 + k * 1.8;
+          const tx = p.x + Math.cos(ang) * rad, tz = p.z + Math.sin(ang) * rad;
+          const ty = Math.max(world.ground(tx, tz), world.water);
+          const treeObj = new THREE.Group();
+          treeObj.position.set(tx, ty, tz);
+          const h = 4.2 + k * 0.7;
+          const trunk = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.18, 0.34, h, 8),
+            new THREE.MeshStandardMaterial({ color: '#6b4a2f', roughness: 0.92 })
+          );
+          trunk.position.y = h * 0.5;
+          trunk.castShadow = true;
+          treeObj.add(trunk);
+          for (let c = 0; c < 3; c++) {
+            const cr = 1.5 - c * 0.25;
+            const puff = new THREE.Mesh(
+              new THREE.IcosahedronGeometry(cr, 1),
+              new THREE.MeshStandardMaterial({ color: leafColors[(k + c) % leafColors.length], roughness: 0.82 })
+            );
+            puff.position.set((c - 1) * 0.65, h * 0.82 + c * 0.75, c % 2 ? -0.45 : 0.45);
+            puff.castShadow = true;
+            treeObj.add(puff);
+          }
+          groveGroup.add(treeObj);
+        }
+      }
+      for (let i = 0; i < 80; i++) {
+        const a = Math.random() * 6.283, r = Math.random() * 11;
+        fx.spawn({ kind: 3, x: p.x + Math.cos(a) * r, y: p.y + 0.2 + Math.random() * 2, z: p.z + Math.sin(a) * r, vx: rnd(1.2), vy: 2 + 4 * Math.random(), vz: rnd(1.2), life: 1.2 + 0.6 * Math.random(), size: [0.16, 0.04], colour: i % 2 ? [0.55, 1, 0.4] : [1, 0.9, 0.42] });
+      }
+    }
+  }
 
   function emitHit(kind, p, intensity = 1) {
     hitCounts[kind] = (hitCounts[kind] ?? 0) + 1;
@@ -74,6 +169,7 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
 
   const extra = scene ? createExtraSpells({
     world, fx, fire, ruin, scene,
+    getModifiers: (key) => skills?.getModifiers(key),
     heard: (w, o) => heard?.(w, o),
     onImpact: (type, pos, intensity, meta = {}) => {
       if ((meta.shattered ?? 0) > 0) hitCounts.iceShatter += meta.shattered;
@@ -82,26 +178,31 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
       else if ((meta.hitCount ?? 0) > 0 || (meta.stoneCount ?? 0) > 0 || (meta.thrown ?? 0) > 0 || meta.reform) kind = 'stone';
       else if (meta.mat === 'grass' || world.ground(pos.x, pos.z) >= world.water) kind = 'grass';
       emitHit(kind, pos, intensity);
+      if ((meta.hitCount ?? 0) > 0 || (meta.thrown ?? 0) > 0 || meta.reform) {
+        skills?.awardHitXp(type.startsWith('gather') ? 'gather' : type.startsWith('hollow') ? 'hollow' : 'zenith');
+      }
     },
   }) : null;
 
   // --- fire ---
-  function throwFire(charge, hit) {
+  function throwFire(charge, hit, mod = { level: 1, radiusMult: 1, powerMult: 1 }) {
     heard?.('fireThrow', { charge });
     const big = charge, speed = 36 - 12 * big, to = tmp.copy(hit.point).sub(tip), far = to.length();
     const v = to.normalize().multiplyScalar(speed); v.y += (far / speed) * 1.6;
-    bolts.push({ p: tip.clone(), v: v.clone(), life: 0, big });
+    bolts.push({ p: tip.clone(), v: v.clone(), life: 0, big, mod });
     kick = 0.6 + 0.6 * big; cooldown = 0.25;
-    for (let i = 0; i < 14; i++) fx.spawn({ kind: 1, x: tip.x, y: tip.y, z: tip.z, vx: dir.x * 6 + rnd(3), vy: dir.y * 6 + rnd(3), vz: dir.z * 6 + rnd(3), life: 0.3 + 0.3 * Math.random(), size: [0.03, 0.01], colour: [1, 0.6, 0.15], drag: 2 });
+    skills?.consumeCast('fire', hit.none ? tip : hit.point, { discrete: true });
+    const sparks = mod.level >= 2 ? 22 : 14;
+    for (let i = 0; i < sparks; i++) fx.spawn({ kind: 1, x: tip.x, y: tip.y, z: tip.z, vx: dir.x * 6 + rnd(3), vy: dir.y * 6 + rnd(3), vz: dir.z * 6 + rnd(3), life: 0.3 + 0.3 * Math.random(), size: [0.03, 0.01], colour: mod.level >= 3 ? [1, 0.92, 0.7] : [1, 0.6, 0.15], drag: 2 });
   }
-  function burst(p, big, onBlock = false) {
-    const onWater = world.ground(p.x, p.z) < world.water, r = 1.5 + 2.3 * big;
+  function burst(p, big, onBlock = false, mod = { level: 1, radiusMult: 1, powerMult: 1 }) {
+    const onWater = world.ground(p.x, p.z) < world.water, r = (1.5 + 2.3 * big) * (mod?.radiusMult ?? 1);
     heard?.('fireBurst', { p, big, water: onWater });
     for (let i = 0, n = 70 + 150 * big; i < n; i++) {
       const a = Math.random() * 6.283, up = Math.random(), sp = (2 + 7 * Math.random()) * (1 + big);
-      fx.spawn({ kind: 0, x: p.x + rnd(0.3), y: p.y + 0.2, z: p.z + rnd(0.3), vx: Math.cos(a) * sp * (1 - up * 0.6), vy: 1 + up * sp * 0.8, vz: Math.sin(a) * sp * (1 - up * 0.6), life: 0.35 + 0.55 * Math.random(), size: [0.5 + 0.6 * big, 1.0 + 1.3 * big], colour: [1, 1, 1], drag: 2.4 });
+      fx.spawn({ kind: 0, x: p.x + rnd(0.3), y: p.y + 0.2, z: p.z + rnd(0.3), vx: Math.cos(a) * sp * (1 - up * 0.6), vy: 1 + up * sp * 0.8, vz: Math.sin(a) * sp * (1 - up * 0.6), life: 0.35 + 0.55 * Math.random(), size: [0.5 + 0.6 * big, 1.0 + 1.3 * big], colour: mod?.level >= 3 ? [1, 0.95, 0.85] : [1, 1, 1], drag: 2.4 });
     }
-    for (let i = 0, n = 40 + 90 * big; i < n; i++) { const a = Math.random() * 6.283, sp = 4 + 12 * Math.random(); fx.spawn({ kind: 1, x: p.x, y: p.y + 0.3, z: p.z, vx: Math.cos(a) * sp, vy: 3 + 9 * Math.random(), vz: Math.sin(a) * sp, life: 0.8 + 1.2 * Math.random(), size: [0.045, 0.012], colour: [1, 0.6, 0.15], grav: -9, drag: 0.6 }); }
+    for (let i = 0, n = (40 + 90 * big) * (mod?.level >= 2 ? 1.4 : 1); i < n; i++) { const a = Math.random() * 6.283, sp = 4 + 12 * Math.random(); fx.spawn({ kind: 1, x: p.x, y: p.y + 0.3, z: p.z, vx: Math.cos(a) * sp, vy: 3 + 9 * Math.random(), vz: Math.sin(a) * sp, life: 0.8 + 1.2 * Math.random(), size: [0.045, 0.012], colour: [1, 0.6, 0.15], grav: -9, drag: 0.6 }); }
     for (let i = 0, n = 7 + 9 * big; i < n; i++) fx.spawn({ kind: 2, x: p.x + rnd(r * 0.5), y: p.y + 0.6 + Math.random(), z: p.z + rnd(r * 0.5), vx: rnd(1.2), vy: 1.8 + 1.8 * Math.random(), vz: rnd(1.2), life: 2.6 + 2 * Math.random(), size: [0.9 + big, 3.2 + 2.4 * big], colour: onWater ? [0.9, 0.93, 1] : [0.1, 0.1, 0.13], alpha: onWater ? 0.5 : 0.5, wind: 1, drag: 0.5 });
     fx.spawn({ kind: 6, x: p.x, y: p.y + 0.8, z: p.z, life: 0.28, size: [2 + 2.5 * big, 5 + 7 * big], colour: [1, 0.86, 0.55], alpha: 0.7 });
     fx.spawn({ kind: 6, x: p.x, y: p.y + 1.2, z: p.z, life: 1.3, size: [3 + 3 * big, 6 + 7 * big], colour: [1, 0.4, 0.08], alpha: 0.16 });
@@ -109,12 +210,13 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
     Object.assign(shock, { x: p.x, z: p.z, r: 3.5 + 5.5 * big, power: 1 });
     // what is built of blocks is torn open by it
     const blockMat = ruin?.materialAt?.(p, 1.8 + big);
-    ruin?.blast(p, 1.7 + 2.1 * big, 1 + 0.9 * big);
+    ruin?.blast(p, (1.7 + 2.1 * big) * (mod?.radiusMult ?? 1), (1 + 0.9 * big) * (mod?.powerMult ?? 1));
+    if (blockMat || onBlock) skills?.awardHitXp('fire');
     if ((ruin?.lastShattered ?? 0) > 0) { hitCounts.iceShatter += ruin.lastShattered; heard?.('iceShatter', { p }); }
     const thawedBlocks = ruin?.thawAt?.(p, r * 1.1) ?? 0;
     // it melts frost where it lands, and sets light to what will burn
     if (melt(p.x, p.z, r * 1.2) > 0 || thawedBlocks > 0) for (let i = 0; i < 10; i++) fx.spawn({ kind: 2, x: p.x + rnd(r), y: p.y + 0.5, z: p.z + rnd(r), vy: 2, life: 2, size: [0.8, 2.6], colour: [0.92, 0.95, 1], alpha: 0.4, wind: 0.6 });
-    if (!onWater) fire.ignite(p.x, p.z, r, 0.6);
+    if (!onWater) fire.ignite(p.x, p.z, r, 0.6 * (mod?.powerMult ?? 1));
     for (let t = 1; t < world.trees.length; t++) { const tree = world.trees[t]; if (tree.clumps.some(([x, y, z, cr]) => Math.hypot(x - p.x, y - p.y, z - p.z) < cr + 0.6 + 1.5 * big)) { tree.frost = 0; fire.kindle(tree); world.treeChanged(tree); } }
     emitHit(blockMat ?? ((onBlock || !onWater) ? (onBlock ? 'stone' : 'grass') : 'air'), p, 0.9 + 0.5 * big);
   }
@@ -130,14 +232,19 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
   }
 
   // --- wind ---
-  function throwWind(charge, hit) {
+  function throwWind(charge, hit, mod = { level: 1, radiusMult: 1, powerMult: 1 }) {
     heard?.('windThrow', { charge });
     flat.set(dir.x, 0, dir.z).normalize();
-    gusts.push({ x: walker.feet.x + flat.x * 1.5, z: walker.feet.z + flat.z * 1.5, dx: flat.x, dz: flat.z, t: 0, life: 1.1 + 0.8 * charge, wide: 4.5 + 4.5 * charge, speed: 22, hit: new Set() });
+    const wide = (4.5 + 4.5 * charge) * (mod?.radiusMult ?? 1);
+    const life = (1.1 + 0.8 * charge) * (1 + 0.15 * ((mod?.level ?? 1) - 1));
+    gusts.push({ x: walker.feet.x + flat.x * 1.5, z: walker.feet.z + flat.z * 1.5, dx: flat.x, dz: flat.z, t: 0, life, wide, speed: 22, powerMult: mod?.powerMult ?? 1, hit: new Set() });
     kick = 0.5 + 0.5 * charge; cooldown = 0.3;
-    for (let i = 0; i < 26; i++) fx.spawn({ kind: 5, x: tip.x + rnd(0.3), y: tip.y + rnd(0.3), z: tip.z + rnd(0.3), vx: dir.x * 26 + rnd(7), vy: dir.y * 26 + rnd(5), vz: dir.z * 26 + rnd(7), life: 0.22 + 0.15 * Math.random(), size: [0.012, 0.012], colour: [0.92, 1, 0.96], alpha: 0.5, rot: 30 + 30 * Math.random() });
+    const targetPos = hit && !hit.none ? hit.point : tip.clone().addScaledVector(flat, 10);
+    skills?.consumeCast('wind', targetPos, { discrete: true });
+    for (let i = 0; i < (mod.level >= 2 ? 36 : 26); i++) fx.spawn({ kind: 5, x: tip.x + rnd(0.3), y: tip.y + rnd(0.3), z: tip.z + rnd(0.3), vx: dir.x * 26 + rnd(7), vy: dir.y * 26 + rnd(5), vz: dir.z * 26 + rnd(7), life: 0.22 + 0.15 * Math.random(), size: [0.012, 0.012], colour: [0.92, 1, 0.96], alpha: 0.5, rot: 30 + 30 * Math.random() });
     if (hit && !hit.none && hit.dist < 28) {
       const m = ruin?.materialAt?.(hit.point, 2.2);
+      if (m) skills?.awardHitXp('wind');
       emitHit(m ?? (hit.ground ? 'grass' : 'air'), hit.point, 0.7 + 0.5 * charge);
     } else {
       emitHit('air', tip.clone().addScaledVector(dir, 3), 0.7 + 0.4 * charge);
@@ -152,14 +259,17 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
     get shake() { return fullChargeShake + (extra?.shake ?? 0); },
     get uiCharge() { return curUiCharge; },
     get hitCounts() { return hitCounts; },
+    get groveCount() { return groveGroup.children.length; },
+    triggerComboEffect,
     extra,
     /** Whatever is being cast or is in the air comes to nothing (the world is being put back). */
-    reset() { bolts.length = 0; gusts.length = 0; if (channel) { channel = false; blast.cancel(); } if (tether) { tether = false; hole.release(); } if (leash) { leash = false; twister.release(); } cleave?.clear(); giant?.clear(); extra?.reset(); down = false; hold = 0; wasFullCharge = false; fullChargeShake = 0; cooldown = 0.4; flash.power = 0; shock.power = 0; },
+    reset() { bolts.length = 0; gusts.length = 0; if (channel) { channel = false; blast.cancel(); } if (tether) { tether = false; hole.release(); } if (leash) { leash = false; twister.release(); } cleave?.clear(); giant?.clear(); extra?.reset(); clearGrove(); down = false; wasDown = false; hold = 0; wasFullCharge = false; fullChargeShake = 0; cooldown = 0.4; flash.power = 0; shock.power = 0; },
     /** How bright the last burst still is to the eye, 0 to 1. */
     get glare() { return flash.power * flash.power * Math.max(0, 1 - Math.hypot(flash.x - camera.position.x, flash.z - camera.position.z) / 50); },
     blast, hole, twister, cleave, giant,
     update(dt, realDt = dt) {
       const spell = SPELLS[selected], col = cols[selected];
+      const mod = skills?.getModifiers(spell.key) ?? { level: 1, radiusMult: 1, powerMult: 1, chargeSpeedMult: 1 };
       camera.getWorldDirection(dir);
       staff.tip(camera, tip);
       const hit = world.aim(camera.position, dir, 70), reach = spell.key === 'frost' ? 17 : 34;
@@ -169,10 +279,45 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
       cooldown = Math.max(0, cooldown - dt);
       fullChargeShake = Math.max(0, fullChargeShake - realDt * 1.8);
       pourHitT = Math.max(0, pourHitT - realDt);
+
+      const preExtra = extra ? { ...extra.state } : null;
+      const inProgress = (spell.key === 'gather' || spell.key === 'zenith' || spell.key === 'hollow')
+        ? ((preExtra?.gatherHold ?? 0) > 0 || (preExtra?.zenithHold ?? 0) > 0 || (preExtra?.hollowHold ?? 0) > 0)
+        : spell.key === 'time' ? (time?.phase !== 'idle')
+        : spell.key === 'tornado' ? leash
+        : spell.key === 'cleave' ? (cleave?.phase !== 'idle')
+        : spell.key === 'colossus' ? Boolean(giant?.busy)
+        : spell.key === 'singularity' ? tether
+        : spell.key === 'explosion' ? channel
+        : !spell.pour ? hold > 0
+        : false;
+
+      let allowDown = down && cooldown <= 0;
+      if (down && !inProgress && skills) {
+        const g = skills.canCast(spell.key);
+        if (!g.ok) {
+          if (!wasDown) {
+            skills.noteBlocked(g.reason);
+            onSkillFeedback?.({ ...g, key: spell.key, label: spell.label });
+          }
+          allowDown = false;
+        }
+      }
+      wasDown = down;
+
+      skills?.update(realDt, { pouringKey: (spell.pour && allowDown) ? spell.key : null });
+
       let power = 1, circle = 0, seal = 0, target = null;
-      if (down && cooldown <= 0) hold += dt;
-      const charge = Math.min(1, Math.max(0, (hold - 0.25) / 1.1));
-      const extraRes = extra ? extra.update(dt, realDt, { activeKey: spell.key, down: down && cooldown <= 0, camera, dir, tip, hit }) : { active: false, charge: 0, circle: 0, power: 1, target: null, seal: 0, sealRadius: 1, kick: 0 };
+      if (allowDown) hold += dt;
+      const charge = Math.min(1, Math.max(0, (hold - 0.25) / (1.1 / mod.chargeSpeedMult)));
+      const extraRes = extra ? extra.update(dt, realDt, { activeKey: spell.key, down: allowDown, camera, dir, tip, hit }) : { active: false, charge: 0, circle: 0, power: 1, target: null, seal: 0, sealRadius: 1, kick: 0 };
+
+      if (preExtra && extra) {
+        const postExtra = extra.state;
+        if (preExtra.gatherHold > 0 && postExtra.gatherHold === 0) skills?.consumeCast('gather', extraRes.target ?? (hit.none ? walker.feet : hit.point), { discrete: true });
+        if (preExtra.zenithHold > 0 && postExtra.zenithHold === 0) skills?.consumeCast('zenith', extraRes.target ?? (hit.none ? walker.feet : hit.point), { discrete: true });
+        if (preExtra.hollowHold > 0 && postExtra.hollowHold === 0) skills?.consumeCast('hollow', hit.none ? tip : hit.point, { discrete: true });
+      }
 
       if (spell.key === 'gather' || spell.key === 'zenith' || spell.key === 'hollow') {
         power = extraRes.power; circle = extraRes.circle; target = extraRes.target; seal = extraRes.seal;
@@ -181,30 +326,38 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
         hold = 0;
       } else if (spell.key === 'time') {
         // Time: pressed it stops, held it is wound back, pressed again it is let go (time.js)
-        time?.hold(down, realDt, walker.feet, tip);
+        const preTime = time?.phase ?? 'idle';
+        time?.hold(preTime !== 'idle' ? down : allowDown, realDt, walker.feet, tip);
+        if (preTime === 'idle' && time && time.phase !== 'idle') skills?.consumeCast('time', hit.none ? walker.feet : hit.point, { discrete: true });
         // (a bolt or a gust that was on its way when time was wound back is unmade)
         if (time?.phase === 'back') { bolts.length = 0; gusts.length = 0; }
         hold = 0;
         // (the seal another spell left on the ground would stand there for as long as time did: it goes out)
         if (time && time.phase !== 'idle') { power = 1.6 + 0.5 * time.back; circle = 1; sealPower = Math.max(0, sealPower - realDt * 2.5); }
       } else if (spell.key === 'tornado') {
-        if (down && cooldown <= 0 && (leash || !twister.busy)) {
+        if (allowDown && (leash || !twister.busy)) {
           // where the staff points on the ground: it is called down there, and afterwards led toward there
           flat.set(dir.x, 0, dir.z).normalize();
           // (looking up at it, at the sky, leaves it where it is)
           const p = leash && hit.none ? tmp.copy(twister.base) : hit.none || hit.tree ? tmp.copy(camera.position).addScaledVector(flat, hit.tree ? hit.dist : 40) : tmp.copy(hit.point);
           if (!leash && Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < 16) { p.x = camera.position.x + flat.x * 16; p.z = camera.position.z + flat.z * 16; }
           p.y = Math.max(world.ground(p.x, p.z), world.water);
-          if (!leash) { leash = true; twister.begin(p); }
+          if (!leash) { leash = true; twister.begin(p); skills?.consumeCast('tornado', p, { discrete: true }); }
           if (twister.steer(p, dt)) { twister.release(); leash = false; cooldown = 2.5; }
         } else if (leash) { leash = false; twister.release(); cooldown = 2.5; }
         // (its circle is on the ground from the first instant, and is gone once it has struck)
-        if (leash) { power = 1.2 + 0.15 * Math.sin(U.uNow.value * 12); circle = 0.25; target = twister.base; seal = twister.mark; U.uSeal.value.z = 8; }
+        if (leash) {
+          power = 1.2 + 0.15 * Math.sin(U.uNow.value * 12); circle = 0.25; target = twister.base; seal = twister.mark; U.uSeal.value.z = 8 * mod.radiusMult;
+          if (mod.level >= 2 && Math.random() < 35 * dt) {
+            const a = Math.random() * 6.283, r = 3 + Math.random() * 5 * mod.radiusMult;
+            fx.spawn({ kind: 4, x: twister.base.x + Math.cos(a) * r, y: twister.base.y + 0.4 + Math.random() * 4, z: twister.base.z + Math.sin(a) * r, vx: -Math.sin(a) * 6, vy: 3, vz: Math.cos(a) * 6, life: 0.7, size: [0.1, 0.08], colour: mod.level >= 3 ? [0.65, 0.92, 1] : [0.55, 0.85, 0.75] });
+          }
+        }
         hold = 0;
       } else if (spell.key === 'cleave' && cleave) {
         // The Cleave: held, the staff draws its line across the view; let go, everything it crossed is cut (cleave.js)
         const was = cleave.phase;
-        cleave.hold(down && (cooldown <= 0 || cleave.phase !== 'idle'), camera.position, dir);
+        cleave.hold((cleave.phase !== 'idle' ? down : allowDown) && (cooldown <= 0 || cleave.phase !== 'idle'), camera.position, dir);
         if (cleave.phase === 'aim') { power = 1.1; circle = 0.25; }
         else if (cleave.phase === 'draw') {
           power = 1.1 + 0.8 * cleave.charge; circle = 0.3 + 0.7 * cleave.charge;
@@ -212,18 +365,25 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
           const n = 30 * realDt;
           for (let q = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); q > 0; q--) fx.spawn({ kind: 3, x: tip.x + rnd(0.04), y: tip.y + rnd(0.04), z: tip.z + rnd(0.04), vx: rnd(0.3), vy: rnd(0.3), vz: rnd(0.3), life: 0.25 + 0.2 * Math.random(), size: [0.06, 0.02], colour: [1, 0.95, 0.8] });
         } else if (cleave.phase === 'strike') { power = 1.6; circle = 1; }
-        if (was === 'draw' && cleave.phase === 'strike') { kick = 1.5; cooldown = 0.9; }
+        if (was === 'draw' && cleave.phase === 'strike') {
+          kick = 1.5; cooldown = 0.9;
+          skills?.consumeCast('cleave', hit.none ? walker.feet : hit.point, { discrete: true });
+          if ((cleave.pieces ?? 0) > 0) skills?.awardHitXp('cleave');
+          if (mod.level >= 2) {
+            for (let i = 0; i < 24; i++) fx.spawn({ kind: 3, x: tip.x + rnd(0.3), y: tip.y + rnd(0.3), z: tip.z + rnd(0.3), vx: rnd(5), vy: rnd(5), vz: rnd(5), life: 0.4, size: [0.1, 0.02], colour: mod.level >= 3 ? [1, 0.9, 0.55] : [0.88, 0.7, 1] });
+          }
+        }
         hold = 0;
       } else if (spell.key === 'colossus' && giant) {
         // The Colossus: held, a giant is written behind them and raises his staff as they do; let go, his comes down (giant.js)
-        giant.hold(down && (cooldown <= 0 || giant.busy), walker.feet, walker.yaw);
+        giant.hold((giant.busy ? down : allowDown) && (cooldown <= 0 || giant.busy), walker.feet, walker.yaw);
         if (giant.charge > 0) { power = 1.3 + 1.3 * giant.charge; circle = 0.35 + 0.65 * giant.charge; }
         if (giant.aiming) { target = giant.aim; seal = 0.4 + 0.6 * giant.charge; U.uSeal.value.z = 5.5; }
         if (giant.kick > 1.5) { kick = 1.7; cooldown = 3.2; }
         if (giant.phase === 'strike') { power = 2.6; circle = 1; }
         hold = 0;
       } else if (spell.key === 'singularity') {
-        if (down && cooldown <= 0 && (tether || !hole.busy)) {
+        if (allowDown && (tether || !hole.busy)) {
           if (!tether) {
             // over the place aimed at (never nearer than twenty-two metres)
             flat.set(dir.x, 0, dir.z).normalize();
@@ -231,13 +391,20 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
             if (Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < 22) { p.x = camera.position.x + flat.x * 22; p.z = camera.position.z + flat.z * 22; }
             p.y = Math.max(world.ground(p.x, p.z), world.water);
             tether = true; hole.begin(p, camera.position);
+            skills?.consumeCast('singularity', p, { discrete: true });
           }
-          if (hole.hold(dt)) { hole.release(); tether = false; cooldown = 3; kick = 1.3; }
-        } else if (tether) { tether = false; hole.release(); cooldown = 3; kick = 1.3; }
-        if (tether) { power = 1.5 + 0.2 * Math.sin(U.uNow.value * 16); circle = 0.3; target = hole.ground; seal = hole.power; U.uSeal.value.z = 6 + 2.6 * hole.radius; }
+          if (hole.hold(dt)) {
+            hole.release(); tether = false; cooldown = 3; kick = 1.3;
+            if (mod.level >= 2) { ruin?.blast?.(hole.centre, 5 * mod.radiusMult, 0.7 * mod.powerMult); skills?.awardHitXp('singularity'); }
+          }
+        } else if (tether) {
+          tether = false; hole.release(); cooldown = 3; kick = 1.3;
+          if (mod.level >= 2) { ruin?.blast?.(hole.centre, 5 * mod.radiusMult, 0.7 * mod.powerMult); skills?.awardHitXp('singularity'); }
+        }
+        if (tether) { power = 1.5 + 0.2 * Math.sin(U.uNow.value * 16); circle = 0.3; target = hole.ground; seal = hole.power; U.uSeal.value.z = (6 + 2.6 * hole.radius) * mod.radiusMult; }
         hold = 0;
       } else if (spell.key === 'explosion') {
-        if (down && cooldown <= 0 && !blast.busy) {
+        if (allowDown && !blast.busy) {
           if (!channel) {
             // over the place aimed at (never nearer than sixteen metres: it is not a thing to stand under)
             flat.set(dir.x, 0, dir.z).normalize();
@@ -246,33 +413,37 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
             p.y = Math.max(world.ground(p.x, p.z), world.water);
             channel = true; blast.begin(p);
           }
-          if (blast.gather(dt)) { blast.fire(); channel = false; cooldown = 2.5; kick = 1.6; }
+          if (blast.gather(dt * mod.chargeSpeedMult)) {
+            blast.fire(); channel = false; cooldown = 2.5; kick = 1.6;
+            skills?.consumeCast('explosion', blast.centre, { discrete: true });
+          }
         } else if (channel) { channel = false; blast.cancel(); }
-        if (blast.charge > 0) { power = 2.4 + 0.4 * Math.sin(U.uNow.value * 18); circle = 0.4 + 0.6 * blast.charge; target = blast.centre; seal = blast.charge; U.uSeal.value.z = 4 + 8 * blast.charge; }
+        if (blast.charge > 0) { power = 2.4 + 0.4 * Math.sin(U.uNow.value * 18); circle = 0.4 + 0.6 * blast.charge; target = blast.centre; seal = blast.charge; U.uSeal.value.z = (4 + 8 * blast.charge) * mod.radiusMult; }
         hold = 0;
       } else if (!spell.pour) {
         // gathered while the button is held, and thrown when it is let go
-        if (down && cooldown <= 0) {
+        if (allowDown) {
           power = 1.3 + 1.7 * charge; circle = 0.35 + 0.65 * charge;
           if (spell.key === 'fire') {
             const n = (24 + 50 * charge) * dt;
             for (let q = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); q > 0; q--) fx.spawn({ kind: 0, x: tip.x + rnd(0.05), y: tip.y - 0.03, z: tip.z + rnd(0.05), vx: rnd(0.12), vy: 0.2 + 0.3 * Math.random(), vz: rnd(0.12), life: 0.2 + 0.18 * Math.random(), size: [0.022 + 0.04 * charge, 0.04 + 0.055 * charge], colour: [1, 1, 1], alpha: 0.9 });
-            if (hit.ground && !hit.water) { seal = 0.5 + 0.5 * charge; target = hit.point; U.uSeal.value.z = 1.5 + 3.4 * charge; }
+            if (hit.ground && !hit.water) { seal = 0.5 + 0.5 * charge; target = hit.point; U.uSeal.value.z = (1.5 + 3.4 * charge) * mod.radiusMult; }
           } else {
             const n = 40 * dt * (0.4 + charge);
             for (let q = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); q > 0; q--) { const a = Math.random() * 6.283, r = 0.05 + 0.05 * Math.random(); fx.spawn({ kind: 5, x: tip.x + Math.cos(a) * r, y: tip.y + rnd(0.05), z: tip.z + Math.sin(a) * r, vx: -Math.sin(a) * 0.5, vy: rnd(0.1), vz: Math.cos(a) * 0.5, life: 0.3, size: [0.004, 0.004], colour: [0.9, 1, 0.95], alpha: 0.5 }); }
           }
         } else if (hold > 0) {
-          if (spell.key === 'fire') throwFire(charge, hit); else throwWind(charge, hit);
+          if (spell.key === 'fire') throwFire(charge, hit, mod); else throwWind(charge, hit, mod);
           hold = 0;
         }
-      } else if (down) {
+      } else if (allowDown) {
         power = 2.2 + 0.3 * Math.sin(U.uNow.value * 14); circle = 0.7;
-        if (!hit.none && hit.dist < reach) { target = hit.point; seal = 1; U.uSeal.value.z = spell.key === 'frost' ? 3.1 : 3.4; }
+        if (!hit.none && hit.dist < reach) { target = hit.point; seal = 1; U.uSeal.value.z = (spell.key === 'frost' ? 3.1 : 3.4) * mod.radiusMult; }
+        skills?.consumeCast(spell.key, target ?? tip, { discrete: false, pourDt: dt });
         if (spell.key === 'frost') {
           // Cold streams from the staff to the place in lines that show against anything, with ice in it. Where it
           // lands it rolls outward along the ground, and the frost spreads from there for as long as it is poured.
-          const far = Math.min(hit.dist, reach), spread = 1.2 + 4.3 * (1 - Math.exp(-hold * 0.55)), n = 200 * dt;
+          const far = Math.min(hit.dist, reach), spread = (1.2 + 4.3 * (1 - Math.exp(-hold * 0.55))) * mod.radiusMult, n = 200 * dt * (mod.level >= 2 ? 1.25 : 1);
           for (let q = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); q > 0; q--) {
             const sp = 16 + 6 * Math.random(), wide = sp * 0.055, pick = Math.random(), life = Math.min(1.1, far / sp);
             const vx = dir.x * sp + rnd(wide), vy = dir.y * sp + rnd(wide), vz = dir.z * sp + rnd(wide);
@@ -284,12 +455,14 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
           if (target) {
             U.uSeal.value.z = spread;
             const floor = (x, z) => Math.max(world.ground(x, z), world.water);
-            world.mark(target.x, target.z, spread, 1, dt * 1.3);
-            ruin?.freezeAt?.(target, spread * 0.95, 7.5);
+            world.mark(target.x, target.z, spread, 1, dt * 1.3 * mod.powerMult);
+            ruin?.freezeAt?.(target, spread * 0.95, 7.5 * mod.powerMult);
             if (fire.quench(target.x, target.z, spread * 0.9)) for (let i = 0; i < 3; i++) fx.spawn({ kind: 2, x: target.x + rnd(1.5), y: target.y + 0.4, z: target.z + rnd(1.5), vy: 2.2, life: 1.8, size: [0.6, 2.2], colour: [0.92, 0.95, 1], alpha: 0.4, wind: 0.5 });
             if (pourHitT <= 0) {
               pourHitT = 0.38;
-              emitHit(ruin?.materialAt?.(target, 1.8) ?? (hit.ground ? 'grass' : 'air'), target, 0.7);
+              const mat = ruin?.materialAt?.(target, 1.8);
+              if (mat) skills?.awardHitXp('frost');
+              emitHit(mat ?? (hit.ground ? 'grass' : 'air'), target, 0.7);
             }
             // cold rolling outward over the ground from where it lands: mist that keeps low, and lines of it
             const n2 = 46 * dt;
@@ -315,7 +488,7 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
           // on it. Where it lands light wells up out of the ground, leaves wind upward round it, and the meadow
           // comes back, and more than back, in a ring that widens for as long as it is poured.
           if (target) {
-            const far = tmp.copy(target).sub(tip).length(), spread = 1.4 + 4.4 * (1 - Math.exp(-hold * 0.5)), G = 7, n = 150 * dt;
+            const far = tmp.copy(target).sub(tip).length(), spread = (1.4 + 4.4 * (1 - Math.exp(-hold * 0.5))) * mod.radiusMult, G = 7, n = 150 * dt * (mod.level >= 2 ? 1.25 : 1);
             const PETALS = [[1, 0.55, 0.75], [1, 0.97, 0.9], [1, 0.85, 0.3], [0.35, 0.72, 0.16], [0.5, 0.82, 0.2]];
             U.uSeal.value.z = spread;
             for (let q = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); q > 0; q--) {
@@ -348,12 +521,14 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
             }
             melt(target.x, target.z, spread * 0.9 * Math.min(1, hold));
             ruin?.thawAt?.(target, spread);
-            fire.regrow(target.x, target.z, spread, dt * 0.9);
-            world.mark(target.x, target.z, spread, 3, dt * 0.7);
+            fire.regrow(target.x, target.z, spread, dt * 0.9 * mod.powerMult);
+            world.mark(target.x, target.z, spread, 3, dt * 0.7 * mod.powerMult);
             for (let t = 1; t < world.trees.length; t++) { const tree = world.trees[t]; if (tree === hit.tree || Math.hypot(tree.x - target.x, tree.z - target.z) < spread * 0.8) { if (tree.burning <= 0) tree.burnt = Math.max(0, tree.burnt - dt * 0.3); tree.frost = Math.max(0, tree.frost - dt * 0.6); world.treeChanged(tree); } }
             if (pourHitT <= 0) {
               pourHitT = 0.38;
-              emitHit(ruin?.materialAt?.(target, 1.8) ?? (hit.ground ? 'grass' : 'air'), target, 0.6);
+              const mat = ruin?.materialAt?.(target, 1.8);
+              if (mat) skills?.awardHitXp('growth');
+              emitHit(mat ?? (hit.ground ? 'grass' : 'air'), target, 0.6);
             }
           } else if (pourHitT <= 0) {
             pourHitT = 0.5;
@@ -363,9 +538,9 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
         hold += 0;
       } else hold = 0;
 
-      cast.key = spell.key; cast.holding = (spell.key === 'fire' || spell.key === 'wind') && down && cooldown <= 0; cast.charge = cast.holding ? charge : 0;
-      cast.pour = spell.pour && down ? spell.key : null; cast.target = cast.pour && target ? target : null;
-      cast.spread = spell.key === 'frost' ? 1.2 + 4.3 * (1 - Math.exp(-hold * 0.55)) : 1.4 + 4.4 * (1 - Math.exp(-hold * 0.5));
+      cast.key = spell.key; cast.holding = (spell.key === 'fire' || spell.key === 'wind') && allowDown; cast.charge = cast.holding ? charge : 0;
+      cast.pour = spell.pour && allowDown ? spell.key : null; cast.target = cast.pour && target ? target : null;
+      cast.spread = (spell.key === 'frost' ? 1.2 + 4.3 * (1 - Math.exp(-hold * 0.55)) : 1.4 + 4.4 * (1 - Math.exp(-hold * 0.5))) * mod.radiusMult;
       cast.water = Boolean(cast.target) && world.ground(target.x, target.z) < world.water;
 
       const holdChargeNow = (spell.key === 'gather' || spell.key === 'zenith' || spell.key === 'hollow')
@@ -419,7 +594,7 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
         const floor = Math.max(world.ground(b.p.x, b.p.z), world.water);
         const inTree = world.trees.some((t, k) => k && t.burnt < 0.9 && t.clumps.some(([x, y, z, r]) => Math.hypot(x - b.p.x, y - b.p.y, z - b.p.z) < r * 0.75));
         const onBlock = Boolean(ruin?.touches(b.p, 0.25 + 0.2 * b.big));
-        if (b.p.y <= floor + 0.1 || inTree || b.life > 4 || onBlock) { if (b.p.y < floor) b.p.y = floor; burst(b.p, b.big, onBlock); bolts.splice(i, 1); carried = null; }
+        if (b.p.y <= floor + 0.1 || inTree || b.life > 4 || onBlock) { if (b.p.y < floor) b.p.y = floor; burst(b.p, b.big, onBlock, b.mod); bolts.splice(i, 1); carried = null; }
       }
       let blowing = null;
       for (let i = gusts.length - 1; i >= 0; i--) {
@@ -465,7 +640,7 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
             }
           }
         }
-        ruin?.push(g.x, g.z, g.dx, g.dz, g.wide, 20 * fade, dt);
+        ruin?.push(g.x, g.z, g.dx, g.dz, g.wide, 20 * fade * (g.powerMult ?? 1), dt);
         ruin?.gust(g.x, g.z, g.dx, g.dz, g.wide, (g.wide - 4.5) / 4.5);
         blowing = { g, fade };
         if (g.t >= g.life) gusts.splice(i, 1);
@@ -480,12 +655,23 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
       U.uPush.value[1].set(shock.x, shock.z, shock.r * (1.3 - 0.5 * shock.power), 2.2 * shock.power);
       if (carried) lamp(0, carried.p.x, carried.p.y, carried.p.z, 5 + 5 * carried.big, [1.2, 0.5, 0.13], Math.min(1, carried.life * 2.5));
       else if (extra && extra.light.power > 0.02) { const el = extra.light; lamp(0, el.x, el.y, el.z, el.r, el.c, el.power); }
-      else if (target && down) lamp(0, target.x, target.y + 1, target.z, 9, spell.key === 'growth' ? [0.8, 1, 0.42] : [col.r, col.g, col.b], spell.key === 'growth' ? 0.6 : spell.pour ? 0.9 : 0.5 * charge);
+      else if (target && allowDown) lamp(0, target.x, target.y + 1, target.z, 9, spell.key === 'growth' ? [0.8, 1, 0.42] : [col.r, col.g, col.b], spell.key === 'growth' ? 0.6 : spell.pour ? 0.9 : 0.5 * charge);
       else lamp(0, 0, -999, 0, 1, [0, 0, 0], 0);
       blast.update(dt, realDt, camera.position);
-      if (blast.phase === 'boom' && lastBlastPhase !== 'boom' && (ruin?.lastShattered ?? 0) > 0) {
-        hitCounts.iceShatter += ruin.lastShattered;
-        heard?.('iceShatter', { p: blast.centre });
+      if (blast.phase === 'boom' && lastBlastPhase !== 'boom') {
+        const em = skills?.getModifiers('explosion');
+        if (em && em.level >= 2) {
+          ruin?.blast?.(blast.centre, 14 * em.radiusMult, 1.2 * em.powerMult);
+          for (let i = 0; i < 40; i++) {
+            const a = Math.random() * 6.283, sp = 7 + 12 * Math.random();
+            fx.spawn({ kind: 1, x: blast.centre.x, y: blast.centre.y + 1, z: blast.centre.z, vx: Math.cos(a) * sp, vy: 2 + 6 * Math.random(), vz: Math.sin(a) * sp, life: 0.7, size: [0.1, 0.02], colour: em.level >= 3 ? [0.92, 0.72, 1] : [1, 0.92, 0.72] });
+          }
+        }
+        skills?.awardHitXp('explosion');
+        if ((ruin?.lastShattered ?? 0) > 0) {
+          hitCounts.iceShatter += ruin.lastShattered;
+          heard?.('iceShatter', { p: blast.centre });
+        }
       }
       lastBlastPhase = blast.phase;
       cleave?.update(realDt);
@@ -514,7 +700,7 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
       staff.cast(col, power, circle, kick, dt, spell.sides);
       // the stream from the staff, for a spell that is poured
       // (a whirlwind is on a lead only once it stands: until then nothing goes from the staff, it all happens over there)
-      const pouring = (spell.pour && down) || tether || (leash && twister.down);
+      const pouring = (spell.pour && allowDown) || tether || (leash && twister.down);
       beamPower += ((pouring ? 1 : 0) - beamPower) * Math.min(1, dt * (pouring ? 10 : 7));
       if (pouring) { beamKind = spell.key; if (tether) beamTo.copy(hole.centre); else if (leash) beamTo.copy(twister.base).setY(twister.base.y + 5); else if (target) beamTo.copy(target); else beamTo.copy(tip).addScaledVector(dir, Math.min(hit.dist, reach)); }
       const span = tip.distanceTo(beamTo);

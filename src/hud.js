@@ -66,10 +66,11 @@ const el = (tag, at, to) => { const e = document.createElementNS(NS, tag); for (
 
 /** Fills `box` with the spells. Gives back `select(i)` and `charge(v)` (how far the spell in hand is gathered, 0 to 1). */
 export function spellBar(box, spells, art = 'ui/') {
-  if (!box) return { select() {}, charge() {} };
+  if (!box) return { select() {}, charge() {}, updateSkills() {} };
   box.innerHTML = '';
   const row = document.createElement('div'); row.className = 'row'; box.appendChild(row);
   const name = document.createElement('div'); name.className = 'name'; box.appendChild(name);
+  const meta = [];
   const items = spells.map((s, i) => {
     const it = document.createElement('div');
     it.className = 'spell'; it.style.setProperty('--c', s.colour);
@@ -91,8 +92,14 @@ export function spellBar(box, spells, art = 'ui/') {
     img.addEventListener('error', () => img.remove());
     img.src = `${art}${i + 1}.webp`;
     it.appendChild(img);
+    const cdEl = document.createElement('div'); cdEl.className = 'cd'; cdEl.hidden = true;
+    const cdTextEl = document.createElement('span'); cdTextEl.className = 'cd-t'; cdEl.appendChild(cdTextEl);
+    it.appendChild(cdEl);
+    const lvEl = document.createElement('span'); lvEl.className = 'lv'; lvEl.hidden = true;
+    it.appendChild(lvEl);
     const key = document.createElement('i'); key.textContent = KEY_CAPS[i] ?? String(i + 1); it.appendChild(key);
     row.appendChild(it);
+    meta.push({ it, key: s.key, lvEl, cdEl, cdTextEl, lastLv: '', lastCd: '' });
     return it;
   });
   let now = -1, told = 0;
@@ -111,6 +118,33 @@ export function spellBar(box, spells, art = 'ui/') {
       items[now]?.classList.toggle('full-charge', v >= 0.98);
       if (Math.abs(v - told) < 0.01 && !(v === 0 && told !== 0)) return;
       told = v; items[now]?.style.setProperty('--g', v.toFixed(2));
+    },
+    updateSkills(snap) {
+      if (!snap) return;
+      for (let i = 0; i < meta.length; i++) {
+        const m = meta[i];
+        const lv = snap.mastery?.[m.key]?.level ?? 1;
+        const lvStr = lv > 1 ? `Lv${lv}` : '';
+        if (lvStr !== m.lastLv) {
+          m.lastLv = lvStr;
+          m.lvEl.hidden = !lvStr;
+          m.lvEl.textContent = lvStr;
+          m.lvEl.classList.toggle('lv3', lv >= 3);
+        }
+        const rem = snap.unlimited ? 0 : (snap.cooldowns?.[m.key] ?? 0);
+        const maxCd = Math.max(0.1, snap.maxCooldowns?.[m.key] ?? 1);
+        const ratio = rem > 0.05 ? Math.min(1, rem / maxCd) : 0;
+        const cdText = rem > 0.05 ? (rem >= 10 ? rem.toFixed(0) : rem.toFixed(1)) : '';
+        const cdSig = cdText ? `${cdText}|${ratio.toFixed(2)}` : '';
+        if (cdSig !== m.lastCd) {
+          m.lastCd = cdSig;
+          m.cdEl.hidden = !cdText;
+          m.cdTextEl.textContent = cdText;
+          m.it.classList.toggle('on-cd', Boolean(cdText));
+          if (cdText) m.cdEl.style.setProperty('--cd', ratio.toFixed(2));
+          else m.cdEl.style.removeProperty('--cd');
+        }
+      }
     },
   };
 }
