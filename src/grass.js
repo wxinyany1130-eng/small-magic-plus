@@ -68,14 +68,14 @@ export function createGrass(air, { count, tile, segs, fade, size, seed }) {
   g.setIndex(index);
   g.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds(count, seed), 4));
   g.instanceCount = count;
-  const own = { uTile: { value: new THREE.Vector2(tile, 0) }, uFade: { value: new THREE.Vector4(...fade) }, uSize: { value: new THREE.Vector3(...size) } };
+  const own = { uTile: { value: new THREE.Vector2(tile, 0) }, uFade: { value: new THREE.Vector4(...fade) }, uSize: { value: new THREE.Vector3(...size) }, uBladeScale: { value: 1.0 } };
   const m = shadowed(air, {
     side: THREE.DoubleSide, key: 'grass',
-    vertexPars: 'attribute vec4 seed; uniform vec2 uTile; uniform vec4 uFade; uniform vec3 uSize; varying float vT; varying vec3 vTip; varying vec3 vRoot; varying vec3 vWorld; varying float vGust; varying vec3 vGlow; varying vec3 vSeal;',
+    vertexPars: 'attribute vec4 seed; uniform vec2 uTile; uniform vec4 uFade; uniform vec3 uSize; uniform float uBladeScale; varying float vT; varying vec3 vTip; varying vec3 vRoot; varying vec3 vWorld; varying float vGust; varying vec3 vGlow; varying vec3 vSeal;',
     vertex: PLACE + LEAN + /* glsl */ `
   float gGrow = smoothstep(0.35, 0.6, gKind.a) * (1.0 - 0.82 * gState.r) * (1.0 + 1.1 * gState.a);
   float gH = uSize.y * (0.5 + 0.8 * seed.w * seed.w + 0.25 * seed.z) * gGrow * gKeep * (0.75 + 0.6 * aNoise(gW * 0.06 + 9.0));
-  float gWd = uSize.x * (0.7 + 0.6 * seed.z) * (1.0 + gDist * uSize.z) * step(0.001, gH);
+  float gWd = uSize.x * uBladeScale * (0.7 + 0.6 * seed.z) * (1.0 + gDist * uSize.z) * step(0.001, gH);
   float gT = position.y;
   // (its width is turned mostly square to the eye: a blade is never seen edge-on)
   vec2 gToEye = normalize(cameraPosition.xz - gW + 1e-4), gSq = vec2(-gToEye.y, gToEye.x);
@@ -115,6 +115,8 @@ export function createGrass(air, { count, tile, segs, fade, size, seed }) {
   const mesh = new THREE.Mesh(g, m);
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
+  mesh.userData.fullCount = count;
+  mesh.userData.uBladeScale = own.uBladeScale;
   return mesh;
 }
 
@@ -203,5 +205,7 @@ export function createFlowers(air, { count, tile, fade, seed }) {
   for (const mesh of [stems, heads]) { mesh.frustumCulled = false; mesh.receiveShadow = true; }
   const group = new THREE.Group();
   group.add(stems, heads);
+  group.userData.fullCount = count;
+  group.userData.geometries = [sg, hg];
   return group;
 }

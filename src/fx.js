@@ -190,13 +190,19 @@ export function createFx(air) {
   for (const pool of [light, soft, gale]) { air.share(pool.mesh.material); pool.mesh.material.uniforms = Object.fromEntries(Object.keys(U).map((k) => [k, U[k]])); }
   group.add(soft.mesh, gale.mesh, light.mesh);
   const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
+  let density = 1;
   return {
     group, rnd,
     /** A place every mark is drawn to: { x, y, z, pull, swirl, kill, range }, or null. */
     attract: null,
+    get density() { return density; },
+    set density(v) { density = Math.max(0.05, Math.min(1, Number(v) || 1)); },
     get count() { return light.n + soft.n + gale.n; },
     /** One mark. kind: see the head of this file. */
-    spawn(o) { (o.quick ? gale : o.kind === 2 || o.kind === 4 ? soft : light).add(o); },
+    spawn(o) {
+      if (density < 1 && !o.essential && Math.random() > density) return;
+      (o.quick ? gale : o.kind === 2 || o.kind === 4 ? soft : light).add(o);
+    },
     /** dt: the world's time. quick: the time for what was spawned `quick` (the same, unless something has slowed the world that does not slow them). */
     update(dt, quick = dt) { const w = U.uWind.value; light.update(dt, w.x * w.z * 6, w.y * w.z * 6, this.attract); soft.update(dt, w.x * w.z * 6, w.y * w.z * 6, this.attract); gale.update(quick, w.x * w.z * 6, w.y * w.z * 6, this.attract); },
   };

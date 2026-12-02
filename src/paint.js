@@ -43,7 +43,7 @@ const DAB_PROJECT = /* glsl */ `
     // (a touch is laid on upright; if its part has been turned over, the touch is turned with it)
     vec2 dUp = (viewMatrix * vec4(partTurn(part, vec3(0.0, 1.0, 0.0)), 0.0)).xy;
     if (dot(dUp, dUp) > 1e-4) a += atan(-dUp.x, dUp.y);
-    vec2 o = position.xy * dabS * (1.0 - dGone);
+    vec2 o = position.xy * dabS * uDabScale * (1.0 - dGone);
     mvPosition.xy += vec2(cos(a) * o.x - sin(a) * o.y, sin(a) * o.x + cos(a) * o.y);
     vC = position.xy; vDab = dabB;
   }
@@ -83,7 +83,8 @@ const DAB_SHAPE = /* glsl */ `
   }`;
 
 export function createPaint(air) {
-  const DAB_PARS = 'attribute vec3 offset; attribute vec3 crown; attribute vec4 dabC; attribute vec2 dabS; attribute vec4 dabB; attribute float tree; attribute float part; varying vec2 vC; flat varying vec4 vDab; flat varying vec4 vTree;';
+  const uDabScale = { value: 1.0 };
+  const DAB_PARS = 'attribute vec3 offset; attribute vec3 crown; attribute vec4 dabC; attribute vec2 dabS; attribute vec4 dabB; attribute float tree; attribute float part; uniform float uDabScale; varying vec2 vC; flat varying vec4 vDab; flat varying vec4 vTree;';
   const leaf = shadowed(air, {
     side: THREE.DoubleSide, key: 'leaf', alphaToCoverage: true,
     vertexPars: DAB_PARS + 'flat varying vec3 vN; flat varying vec4 vCol; varying vec3 vWorld;',
@@ -105,10 +106,12 @@ export function createPaint(air) {
   dC += dAlb * lamps(vWorld) + vec3(2.6, 0.7, 0.08) * vTree.b * (0.45 + 0.55 * dTone);
   gl_FragColor = vec4(air(dC, vWorld), dA);`,
   });
-  leaf.onBeforeCompile = ((base) => (s) => { base(s); s.vertexShader = s.vertexShader.replace('#include <project_vertex>', DAB_PROJECT); })(leaf.onBeforeCompile);
+  leaf.userData.uDabScale = uDabScale;
+  leaf.onBeforeCompile = ((base) => (s) => { base(s); s.uniforms.uDabScale = uDabScale; s.vertexShader = s.vertexShader.replace('#include <project_vertex>', DAB_PROJECT); })(leaf.onBeforeCompile);
   const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
   leafDepth.onBeforeCompile = (s) => {
     air.share(s);
+    s.uniforms.uDabScale = uDabScale;
     s.vertexShader = AIR + DAB_PARS + '\n' + s.vertexShader.replace('#include <begin_vertex>', DAB_VERTEX).replace('#include <project_vertex>', DAB_PROJECT);
     s.fragmentShader = 'varying vec2 vC; flat varying vec4 vDab;\n' + s.fragmentShader.replace('void main() {', `void main() {${DAB_SHAPE}\n  if (dR > 1.0) discard;`);
   };
@@ -197,7 +200,23 @@ export function createDabs(material, depth) {
       const g = new THREE.InstancedBufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
       g.setIndex([0, 1, 2, 0, 2, 3]);
-      for (const k of Object.keys(cols)) g.setAttribute(k, new THREE.InstancedBufferAttribute(data[k].slice(0, n * cols[k]), cols[k]));
+      // Deterministic Fisher-Yates shuffle so lowering instanceCount thins all trees evenly instead of stripping distant ones
+      const order = new Uint32Array(n);
+      for (let i = 0; i < n; i++) order[i] = i;
+      let s = 1337;
+      for (let i = n - 1; i > 0; i--) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        const j = s % (i + 1);
+        const tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+      }
+      for (const k of Object.keys(cols)) {
+        const stride = cols[k], src = data[k], dst = new Float32Array(n * stride);
+        for (let i = 0; i < n; i++) {
+          const si = order[i] * stride, di = i * stride;
+          for (let c = 0; c < stride; c++) dst[di + c] = src[si + c];
+        }
+        g.setAttribute(k, new THREE.InstancedBufferAttribute(dst, stride));
+      }
       g.instanceCount = n;
       const mesh = new THREE.Mesh(g, material);
       mesh.customDepthMaterial = depth;

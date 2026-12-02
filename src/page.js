@@ -10,15 +10,27 @@ const QUAD = /* glsl */ `out vec2 vUv; void main() { vUv = uv; gl_Position = vec
 
 export function createPage(renderer) {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-  const scene = new THREE.WebGLRenderTarget(size.x, size.y, { samples: 4, type: THREE.HalfFloatType, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
-  scene.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType);
+  let curSamples = 4, curMipmaps = true;
+  const makeTarget = (samples, mipmaps) => {
+    const t = new THREE.WebGLRenderTarget(size.x, size.y, {
+      samples,
+      type: THREE.HalfFloatType,
+      depthBuffer: true,
+      generateMipmaps: mipmaps,
+      minFilter: mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
+    t.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType);
+    return t;
+  };
+  let scene = makeTarget(curSamples, curMipmaps);
   const print = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false,
-    uniforms: { tDrawn: { value: scene.texture }, tDepth: { value: scene.depthTexture }, uSize: { value: size.clone() }, uSunUv: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color('#fff0d2') }, uHeat: { value: 0 }, uCutLine: { value: new THREE.Vector4() }, uCutFx: { value: new THREE.Vector4() }, uCutRing: { value: new THREE.Vector2() }, uCutDraw: { value: new THREE.Vector4() }, uCutWorld: { value: new THREE.Vector4() }, uCutWorldN: { value: new THREE.Vector4(0, 1, 0, 0) }, uCutInvVP: { value: new THREE.Matrix4() }, uCutCam: { value: new THREE.Vector3() }, uCutMid: { value: new THREE.Vector3(0, 0, 1) }, uCutDome: { value: new THREE.Vector2(0.5, 0.5) }, uCutStep: { value: new THREE.Vector4() }, tRunes: { value: null }, uDoom: { value: 0 }, uDoomWarm: { value: 0 }, uRewind: { value: 0 }, uWave: { value: 9 }, uInk: { value: 0 }, uWhite: { value: 0 }, uBlaze: { value: 0 }, uShock: { value: new THREE.Vector4(0.5, 0.5, 0, 0) }, uHole: { value: new THREE.Vector4(0.5, 0.5, 0, 0) }, uHoleB: { value: new THREE.Vector4(0, 0, 0, 0) }, uHoleC: { value: new THREE.Vector4(0.1, 1000, 1, 1) }, uDoomCol: { value: new THREE.Vector3(0.5, 0.06, 0.05) }, uDoomKeep: { value: 0.05 } },
+    uniforms: { tDrawn: { value: scene.texture }, tDepth: { value: scene.depthTexture }, uSize: { value: size.clone() }, uPostQ: { value: 2 }, uSunUv: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color('#fff0d2') }, uHeat: { value: 0 }, uCutLine: { value: new THREE.Vector4() }, uCutFx: { value: new THREE.Vector4() }, uCutRing: { value: new THREE.Vector2() }, uCutDraw: { value: new THREE.Vector4() }, uCutWorld: { value: new THREE.Vector4() }, uCutWorldN: { value: new THREE.Vector4(0, 1, 0, 0) }, uCutInvVP: { value: new THREE.Matrix4() }, uCutCam: { value: new THREE.Vector3() }, uCutMid: { value: new THREE.Vector3(0, 0, 1) }, uCutDome: { value: new THREE.Vector2(0.5, 0.5) }, uCutStep: { value: new THREE.Vector4() }, tRunes: { value: null }, uDoom: { value: 0 }, uDoomWarm: { value: 0 }, uRewind: { value: 0 }, uWave: { value: 9 }, uInk: { value: 0 }, uWhite: { value: 0 }, uBlaze: { value: 0 }, uShock: { value: new THREE.Vector4(0.5, 0.5, 0, 0) }, uHole: { value: new THREE.Vector4(0.5, 0.5, 0, 0) }, uHoleB: { value: new THREE.Vector4(0, 0, 0, 0) }, uHoleC: { value: new THREE.Vector4(0.1, 1000, 1, 1) }, uDoomCol: { value: new THREE.Vector3(0.5, 0.06, 0.05) }, uDoomKeep: { value: 0.05 } },
     vertexShader: QUAD,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform sampler2D tDrawn; uniform sampler2D tDepth; uniform vec2 uSize; uniform vec3 uSunUv; uniform vec3 uSunCol; uniform float uHeat; uniform vec4 uCutLine; uniform vec4 uCutFx; uniform vec2 uCutRing; uniform vec4 uCutDraw; uniform vec4 uCutWorld; uniform vec4 uCutWorldN; uniform mat4 uCutInvVP; uniform vec3 uCutCam; uniform vec3 uCutMid; uniform vec2 uCutDome; uniform vec4 uCutStep; uniform sampler2D tRunes; uniform float uDoom; uniform float uDoomWarm; uniform float uRewind; uniform float uWave; uniform float uInk; uniform float uWhite; uniform float uBlaze; uniform vec4 uShock; uniform vec4 uHole; uniform vec4 uHoleB; uniform vec4 uHoleC; uniform vec3 uDoomCol; uniform float uDoomKeep;
+      uniform sampler2D tDrawn; uniform sampler2D tDepth; uniform vec2 uSize; uniform float uPostQ; uniform vec3 uSunUv; uniform vec3 uSunCol; uniform float uHeat; uniform vec4 uCutLine; uniform vec4 uCutFx; uniform vec2 uCutRing; uniform vec4 uCutDraw; uniform vec4 uCutWorld; uniform vec4 uCutWorldN; uniform mat4 uCutInvVP; uniform vec3 uCutCam; uniform vec3 uCutMid; uniform vec2 uCutDome; uniform vec4 uCutStep; uniform sampler2D tRunes; uniform float uDoom; uniform float uDoomWarm; uniform float uRewind; uniform float uWave; uniform float uInk; uniform float uWhite; uniform float uBlaze; uniform vec4 uShock; uniform vec4 uHole; uniform vec4 uHoleB; uniform vec4 uHoleC; uniform vec3 uDoomCol; uniform float uDoomKeep;
       in vec2 vUv;
       layout(location = 0) out vec4 outC;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -190,21 +202,27 @@ export function createPage(renderer) {
         if (uHoleB.z > 0.0 && hworld > 0.5) { vec2 to = (uHole.xy - at) * uHoleB.z; vec3 acc = c; float got = 1.0, hj = hash(gl_FragCoord.xy + 3.0); for (int i = 0; i < 10; i++) { vec2 q = at + to * (float(i) + hj) * 0.1; float back = step(0.011, textureLod(tDepth, q, 0.0).r); acc += textureLod(tDrawn, q, 0.0).rgb * back; got += back; } c = acc / got; }
         if (bend > 0.01) c.r = textureLod(tDrawn, at - (sd / max(sl, 1e-4)) / asp0 * bend * 0.012, 0.0).r;
         // --- shafts of sun ---
-        if (uSunUv.z > 0.0) {
+        if (uSunUv.z > 0.0 && uPostQ > 0.5) {
           vec2 asp = vec2(uSize.x / uSize.y, 1.0), to = uSunUv.xy - vUv;
           float acc = 0.0, j = hash(gl_FragCoord.xy);
+          int sunSteps = uPostQ > 1.5 ? 24 : 6;
           for (int i = 0; i < 24; i++) {
-            vec2 uv = vUv + to * ((float(i) + j) / 24.0);
+            if (i >= sunSteps) break;
+            vec2 uv = vUv + to * ((float(i) + j) / float(sunSteps));
             if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) continue;
             // (open sky, near the sun: light comes from there)
             acc += step(0.9999999, textureLod(tDepth, uv, 0.0).r) * exp(-length((uv - uSunUv.xy) * asp) * 3.2);
           }
-          c += uSunCol * (acc / 24.0) * uSunUv.z * 0.5;
+          c += uSunCol * (acc / float(sunSteps)) * uSunUv.z * 0.5;
         }
         // --- glow ---
-        vec3 glow = vec3(0.0);
-        for (int i = 2; i <= 6; i++) glow += max(textureLod(tDrawn, vUv, float(i)).rgb - 0.95, 0.0) * (i < 4 ? 0.14 : 0.22);
-        c += glow * (0.55 + 0.3 * uHeat);
+        if (uPostQ > 1.5) {
+          vec3 glow = vec3(0.0);
+          for (int i = 2; i <= 6; i++) {
+            glow += max(textureLod(tDrawn, vUv, float(i)).rgb - 0.95, 0.0) * (i < 4 ? 0.14 : 0.22);
+          }
+          c += glow * (0.55 + 0.3 * uHeat);
+        }
         // the hole itself: nothing; with the last light that gets round it as a thin bright ring at its edge
         if (hback > 0.5) {
           float hpx = 1.5 / uSize.y, ho = (hl - uHoleB.x * 1.07) / (uHoleB.x * 0.04 + hpx);
@@ -344,7 +362,7 @@ export function createPage(renderer) {
   const flat = new THREE.Camera(), v = new THREE.Vector3(), fwd = new THREE.Vector3();
   const domeAt = new THREE.Vector3();
   return {
-    depth: scene.depthTexture,
+    get depth() { return scene.depthTexture; },
     /** How much fire is in the eye, 0 to 1. */
     set heat(v) { print.uniforms.uHeat.value = v; },
     /** A great spell: how dark and red the day is, the ink of the instant it lands (1, -1 or 0), and how white-blind. */
@@ -392,6 +410,20 @@ export function createPage(renderer) {
       renderer.getDrawingBufferSize(size);
       scene.setSize(size.x, size.y);
       print.uniforms.uSize.value.copy(size);
+    },
+    setQuality({ samples = 4, mipmaps = true, postQuality = 2 } = {}) {
+      print.uniforms.uPostQ.value = postQuality;
+      if (samples === curSamples && mipmaps === curMipmaps) return;
+      curSamples = samples;
+      curMipmaps = mipmaps;
+      renderer.getDrawingBufferSize(size);
+      const old = scene;
+      scene = makeTarget(samples, mipmaps);
+      print.uniforms.tDrawn.value = scene.texture;
+      print.uniforms.tDepth.value = scene.depthTexture;
+      print.uniforms.uSize.value.copy(size);
+      old.depthTexture?.dispose();
+      old.dispose();
     },
     /**
      * Has the card build what the world and the hand are drawn with, without the page waiting on it: resolves when

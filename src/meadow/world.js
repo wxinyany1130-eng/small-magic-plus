@@ -461,11 +461,11 @@ export async function createWorld({ air, scene, say, turn }) {
   gl_FragColor = vec4(air(lit(cCol, cSun * (vFace > 0.5 ? 0.8 : 1.0), 1.0) + cCol * lamps(vWorld), vWorld), 1.0);`,
   });
   // grass in two rings, and the flowers
-  group.add(
-    createGrass(air, { count: 300000, tile: 30, segs: 4, fade: [10, 15, 6, -100], size: [0.016, 0.42, 0.012], seed: 11 }),
-    createGrass(air, { count: 420000, tile: 104, segs: 2, fade: [34, 52, 14, 9], size: [0.03, 0.46, 0.022], seed: 23 }),
-    createFlowers(air, { count: 110000, tile: 84, fade: [32, 42, 8, -100], seed: 37 }),
-  );
+  const nearGrass = createGrass(air, { count: 300000, tile: 30, segs: 4, fade: [10, 15, 6, -100], size: [0.016, 0.42, 0.012], seed: 11 });
+  const farGrass = createGrass(air, { count: 420000, tile: 104, segs: 2, fade: [34, 52, 14, 9], size: [0.03, 0.46, 0.022], seed: 23 });
+  const flowerGroup = createFlowers(air, { count: 110000, tile: 84, fade: [32, 42, 8, -100], seed: 37 });
+  const grassMeshes = [nearGrass, farGrass];
+  group.add(nearGrass, farGrass, flowerGroup);
 
   // ============================================================================================================= water
   {
@@ -808,7 +808,8 @@ export async function createWorld({ air, scene, say, turn }) {
     group.add(ranges);
   }
 
-  group.add(solids.build(), dabs.build());
+  const dabsMesh = dabs.build(), fullDabs = dabs.count;
+  group.add(solids.build(), dabsMesh);
   scene.add(group);
 
   // ============================================================================================================ the light
@@ -1264,6 +1265,30 @@ export async function createWorld({ air, scene, say, turn }) {
       sky.position.copy(camera.position);
       // the grass parts round whoever walks in it
       U.uPush.value[0].set(feet.x, feet.z, 1.1, 0.5 + 0.25 * Math.min(1, speed / 4));
+    },
+    setQuality({ grassScale = 1, flowerScale = 1, dabScale = 1, bladeWidthBoost = 1, dabSizeBoost = 1, shadowEnabled = true, shadowSize = 4096 } = {}) {
+      for (const gm of grassMeshes) {
+        gm.geometry.instanceCount = Math.max(1, Math.round((gm.userData.fullCount ?? 1) * grassScale));
+        if (gm.userData.uBladeScale) gm.userData.uBladeScale.value = bladeWidthBoost;
+      }
+      if (flowerGroup?.userData?.geometries) {
+        const fc = Math.max(1, Math.round((flowerGroup.userData.fullCount ?? 1) * flowerScale));
+        for (const fg of flowerGroup.userData.geometries) fg.instanceCount = fc;
+      }
+      if (dabsMesh?.geometry) {
+        dabsMesh.geometry.instanceCount = Math.max(1, Math.round(fullDabs * dabScale));
+      }
+      if (dabsMesh?.material?.userData?.uDabScale) {
+        dabsMesh.material.userData.uDabScale.value = dabSizeBoost;
+      }
+      lamp.castShadow = Boolean(shadowEnabled);
+      if (shadowEnabled && (lamp.shadow.mapSize.x !== shadowSize || lamp.shadow.mapSize.y !== shadowSize)) {
+        lamp.shadow.mapSize.set(shadowSize, shadowSize);
+        if (lamp.shadow.map) {
+          lamp.shadow.map.dispose();
+          lamp.shadow.map = null;
+        }
+      }
     },
   });
   // (asked afresh each time: a number copied once would never change)

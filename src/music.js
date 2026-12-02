@@ -13,15 +13,17 @@ export const PIECES = [
 export function createMusic({ base = 'music/' } = {}) {
   const a = new Audio();
   a.loop = true; a.preload = 'none'; a.volume = 0;
-  let piece = PIECES[0], want = false, off = false, quiet = false, hidden = false, waiting = false, last = performance.now();
-  const should = () => want && !off && !quiet && !hidden;
+  let piece = PIECES[0], want = false, off = false, quiet = false, hidden = false, waiting = false, masterVolume = 1, last = performance.now();
+  const should = () => want && !off && !quiet && !hidden && masterVolume > 0;
   const begin = () => { waiting = false; a.play().catch(() => { waiting = true; }); };
   // (in and out over a second or two, never cut; stopped once it is silent)
   setInterval(() => {
     const now = performance.now(), dt = Math.min(0.2, (now - last) / 1000); last = now;
-    const to = should() ? piece.level : 0, v = a.volume;
-    if (to > v) { if (a.paused && !waiting) begin(); a.volume = Math.min(to, v + dt / 1.6 * piece.level); }
-    else if (to < v) a.volume = Math.max(to, v - dt / 1.1 * piece.level);
+    const target = piece.level * masterVolume;
+    const to = should() ? target : 0, v = a.volume;
+    const stepBase = Math.max(0.05, target);
+    if (to > v) { if (a.paused && !waiting) begin(); a.volume = Math.min(to, v + dt / 1.6 * stepBase); }
+    else if (to < v) a.volume = Math.max(to, v - dt / 1.1 * stepBase);
     else if (to === 0 && !a.paused) a.pause();
   }, 40);
   const load = () => { a.src = base + piece.file; a.currentTime = 0; };
@@ -31,6 +33,8 @@ export function createMusic({ base = 'music/' } = {}) {
     get piece() { return piece.id; },
     /** Which piece: it begins again from its beginning. */
     set piece(id) { const p = PIECES.find((x) => x.id === id) ?? PIECES[0]; if (p === piece) return; piece = p; a.pause(); a.volume = 0; load(); },
+    get volume() { return masterVolume; },
+    set volume(v) { masterVolume = Math.max(0, Math.min(1, Number(v) || 0)); },
     /** Whether it should be playing (the title is up). */
     get on() { return want; }, set on(v) { want = Boolean(v); },
     /** Turned off in the settings; and silenced with all other sound. */

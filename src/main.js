@@ -39,6 +39,9 @@ import { createMusic } from './music.js';
 import { glyph, kindOf, padNow, KINDS } from './pads.js';
 import { createCleave } from './cleave.js';
 import { createGiant } from './giant.js';
+import { TUTORIAL_STEPS } from './data/game-config.js';
+import { createQuality, QUALITY_MODES, QUALITY_MODE_LABELS } from './quality.js';
+import { createTutorial } from './tutorial.js';
 
 const q = new URLSearchParams(location.search);
 const capture = q.has('capture'), testing = q.has('patch-test');
@@ -171,6 +174,33 @@ fitting.push(() => time.resize(innerHeight * renderer.getPixelRatio()));
 const cutTip = document.getElementById('cut-tip');
 const giant = staff && !duelling && COLOSSUS ? createGiant({ air, world, ruin, fx, scene, wizards, heard: (what, o) => sound?.cue(what, o) }) : null;
 const cleave = staff && !duelling ? createCleave({ air, world, ruin, fx, scene, camera, heard: (what, o) => sound?.cue(what, o) }) : null;
+const toastEl = document.getElementById('toast');
+let toastTimer = 0;
+function showToast(text, ms = 2400) {
+  if (!toastEl || capture) return;
+  clearTimeout(toastTimer);
+  toastEl.textContent = text;
+  toastEl.hidden = false;
+  toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms);
+}
+const quality = createQuality({
+  renderer,
+  post,
+  world,
+  fx,
+  ruin,
+  fitView,
+  onAutoStep: (nextTier, avgFps) => {
+    const label = QUALITY_MODE_LABELS[nextTier] ?? nextTier;
+    showToast(`帧率偏低（${avgFps} FPS），已自动切换为「${label}」画质`, 3000);
+    if (fpsEl && begun && !paused) fpsEl.textContent = `${fpsValue} FPS · ${label}`;
+  },
+});
+const tutorial = !capture && !duelling ? createTutorial({
+  root: document.getElementById('tutorial'),
+  steps: TUTORIAL_STEPS,
+  onToast: showToast,
+}) : null;
 const spells = staff && !duelling ? createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, camera, walker, dom: renderer.domElement, onSelect: (i) => spellsBar.select(i) }) : null;
 spellsBar.select(spells?.selected ?? 0);
 fitting.push(() => post.resize());
@@ -186,7 +216,10 @@ if (sound && !capture) {
   addEventListener('keydown', (e) => { if (e.code === 'KeyM') { sound.quiet = !sound.quiet; onQuiet?.(sound.quiet); } });
 }
 
-if (sound && spells) spells.hear = (what, o) => sound.cue(what, o);
+if (spells) spells.hear = (what, o) => {
+  sound?.cue(what, o);
+  if (what === 'fireThrow' || what === 'fireBurst') tutorial?.notifyFireCast();
+};
 
 // The duel: you and the other wizard, by the same rules.
 const duel = duelling && me && other ? createDuel({ world, air, fx, scene, camera, walker, staff, me, other, sound, dom: capture ? null : renderer.domElement, view: () => third, skill: q.has('bot') ? Math.min(1, Math.max(0, Number(q.get('bot')))) : 0.2, calm: q.has('calm') || testing, asleep: q.has('asleep'), dev, set: q.get('rules') ?? 'duel' }) : null;
@@ -218,6 +251,7 @@ function resetMeadow() {
   fire.reset();
   world.state.data.set(state0); world.state.touch();
   world.trees.forEach((t, i) => { if (!t || !woods0[i]) return; t.burnt = woods0[i][0]; t.frost = woods0[i][1]; t.burning = 0; t.warm = 0; t.shake = 0; world.treeChanged(t); });
+  tutorial?.notifyReset();
 }
 // The sandbox has the duel's dash: the same bound on a gust, as far and as fast (duel.js, RULES.dash), upward with a
 // jump held, and one to spend at a time. Shift, or the right one of a pad's four. It has no medallion: it is not a spell.
@@ -336,6 +370,7 @@ function tick(dt) {
   { const cp = cleave?.pace ?? 1; fx.update(dt * pace - time.went, cp > 0.02 ? (dt * pace) / cp - time.went : dt * pace - time.went); }
   time.after(dt * pace);
   duel?.update(dt * pace);
+  if (begun && !paused) tutorial?.update({ walker, spells });
   sound?.update(dt, { blast, hole, twister, time, ruin, camera, fire, cast: duel ? duel.cast : spells?.cast, theirs: duel?.theirs, world, walker });
   // (the rim of the spell in hand fills as it is gathered, and stands full while it is poured or held open)
   if (spells) { const c = spells.cast; spellsBar.charge(time.phase !== 'idle' ? time.left : c.holding ? c.charge : blast.charge > 0 ? blast.charge : cleave?.charge > 0 ? cleave.charge : giant?.charge > 0 ? giant.charge : c.pour || hole.phase === 'open' || twister.phase === 'gather' || twister.phase === 'live' ? 1 : 0); }
@@ -359,7 +394,7 @@ function tick(dt) {
 // (the measuring tools were written for a figure seen from behind: these are the same handles on one seen from within)
 const head = new THREE.Vector3();
 const lab = window.lab = {
-  giant, THREE, camera, input, post, renderer, scene, timings, world, walker, clock, air, fx, fire, flames, spells, ruin, blast, hole, twister, time, wizard: other, me, drill, duel, net, set third(v) { third = Boolean(v); }, get third() { return third; }, way: world.way, heightAt: world.ground, ground: world.ground, counts: world.counts,
+  giant, THREE, camera, input, post, renderer, scene, timings, world, walker, clock, air, fx, fire, flames, spells, ruin, blast, hole, twister, time, quality, tutorial, wizard: other, me, drill, duel, net, set third(v) { third = Boolean(v); }, get third() { return third; }, way: world.way, heightAt: world.ground, ground: world.ground, counts: world.counts,
   player: walker,
   follow: { get yaw() { return walker.yaw; }, set yaw(v) { walker.yaw = v; }, get pitch() { return walker.pitch; }, set pitch(v) { walker.pitch = v; }, want: 0, distance: 0, pivot: new THREE.Vector3() },
   doll: { man: { bones: { Head: { getWorldPosition: (v) => v.copy(walker.feet).setY(walker.feet.y + 1.66) } } } },
@@ -430,7 +465,7 @@ function updateFpsHud(now) {
     fpsSince = now;
     if (fpsEl) {
       fpsEl.hidden = !begun || paused || capture;
-      fpsEl.textContent = `${fpsValue} FPS`;
+      fpsEl.textContent = `${fpsValue} FPS · ${quality.label}`;
     }
   }
 }
@@ -443,7 +478,15 @@ function run() {
   const going = shown && (begun || titled) && !paused && !capture;
   // (stopped with a menu over it, sound goes on: the menu has sounds of its own, and the world is turned down under it)
   if (sound && !capture) { if (going || (menuUp && shown)) sound.wake(); else sound.sleep(); }
-  renderer.setAnimationLoop(going ? () => { if (innerWidth !== fitW || innerHeight !== fitH) fitView(); const now = performance.now(); tick((now - last) / 1000); last = now; updateFpsHud(now); } : null);
+  renderer.setAnimationLoop(going ? () => {
+    if (innerWidth !== fitW || innerHeight !== fitH) fitView();
+    const now = performance.now();
+    const rawDt = (now - last) / 1000;
+    tick(rawDt);
+    last = now;
+    quality.onFrame(rawDt, { begun, paused, ruinAsleep: ruin?.asleep ?? true });
+    updateFpsHud(now);
+  } : null);
 }
 fitView();
 loaded = true;
@@ -514,6 +557,7 @@ if (!capture) {
     title.classList.add('gone'); setTimeout(() => { if (begun) title.hidden = true; }, 1400);
     if (!pad && !testing) dom.requestPointerLock?.()?.catch?.(() => {});
     setTimeout(() => hint.classList.add('faded'), 12000);
+    tutorial?.start(spells);
     run();
   };
   // The ways in, and the rest of what the title's menu holds. A duel with a friend (a room of your own, and a link to
@@ -525,23 +569,30 @@ if (!capture) {
   // (in a game with the mouse let go and no menu up, they are told how to take it up again)
   const told = () => { if (grab) grab.hidden = !(begun && !paused && !locked && !menu?.shown && !testing && device !== 'pad'); };
   // (what is kept from one visit to the next)
-  const SET = { sound: true, music: true, piece: 'achaidh', menu: 'paper', behind: true, look: 2, pad: 'auto' };
+  const SET = { sound: true, music: true, volume: 75, quality: 'auto', piece: 'achaidh', menu: 'paper', behind: true, look: 2, hint: true, pad: 'auto' };
+  const VOLUMES = [0, 25, 50, 75, 100];
   const MENUS = [['paper', 'paper'], ['clicks', 'soft clicks'], ['balafon', 'a balafon'], ['off', 'none']];
   try { Object.assign(SET, JSON.parse(localStorage.getItem('small-magic.settings') ?? '{}')); } catch { /* nothing kept */ }
   const LOOK = [0.6, 0.8, 1, 1.3, 1.7], LOOKS = ['slow', 'gentle', 'as made', 'quick', 'fast'], look0 = input.sensitivity;
   const settle = () => {
-    if (sound) sound.quiet = !SET.sound;
-    if (music) { music.quiet = !SET.sound; music.off = !SET.music; music.piece = SET.piece; }
+    const vol = Math.max(0, Math.min(1, (SET.volume ?? 75) / 100));
+    if (sound) { sound.quiet = !SET.sound; sound.volume = vol; }
+    if (music) { music.quiet = !SET.sound; music.off = !SET.music; music.piece = SET.piece; music.volume = vol; }
+    quality.setMode(SET.quality ?? 'auto');
+    if (hint) hint.classList.toggle('off', SET.hint === false);
     third = Boolean(SET.behind) && Boolean(me) && !q.has('first');
     input.sensitivity = look0 * (LOOK[SET.look] ?? 1); input.padLook = LOOK[SET.look] ?? 1;
     try { localStorage.setItem('small-magic.settings', JSON.stringify(SET)); } catch { /* nowhere to keep it */ }
   };
   // (what only ?dev can change is as made for everyone else, whatever was kept from a visit with ?dev)
-  if (!dev) { SET.menu = 'paper'; SET.look = 2; }
+  if (!dev) { SET.menu = 'paper'; }
   // The title's music (music.js): on while the title is up, and waiting for the first key or click as all sound must.
   const music = !testing && !q.has('nosound') && !q.has('nomusic') ? createMusic() : null;
-  if (music) { for (const what of ['pointerdown', 'keydown']) addEventListener(what, () => music.wake()); onQuiet = (v) => { SET.sound = !v; music.quiet = v; }; }
+  if (music) { for (const what of ['pointerdown', 'keydown']) addEventListener(what, () => music.wake()); }
+  onQuiet = (v) => { SET.sound = !v; settle(); };
   lab.music = music;
+  lab.settings = SET;
+  lab.setSettings = (patch) => { Object.assign(SET, patch); settle(); menu?.draw(); };
   if (!testing) settle();
   const BACK = { do: 'back', text: 'Back' };
   const key = (k, what) => `<i>${k}</i><span>${what}</span>`;
@@ -578,12 +629,16 @@ if (!capture) {
     settings: () => ({
       title: 'Settings',
       lines: [
-        { do: 'sound', text: 'Sound', value: SET.sound ? 'on' : 'off' },
+        { do: 'quality', text: 'Quality 画质', value: SET.quality === 'auto' ? `自动 (${quality.label})` : (QUALITY_MODE_LABELS[SET.quality] ?? '高') },
+        { do: 'volume', text: 'Volume 音量', value: `${SET.volume ?? 75}%` },
+        { do: 'sound', text: 'Sound 音效', value: SET.sound ? 'on' : 'off' },
         dev && { do: 'menus', text: 'Menu sounds', value: MENUS.find(([k]) => k === SET.menu)?.[1] ?? 'paper', off: !SET.sound },
-        music && { do: 'music', text: 'Music', value: SET.music ? 'on' : 'off' },
-        music && !begun && { do: 'piece', text: 'Piece', value: music.pieces.find((p) => p.id === SET.piece)?.name ?? '', off: !SET.music || !SET.sound },
+        music && { do: 'music', text: 'Music 音乐', value: SET.music ? 'on' : 'off' },
+        music && { do: 'piece', text: 'Piece 曲目', value: music.pieces.find((p) => p.id === SET.piece)?.name ?? '', off: !SET.music || !SET.sound },
+        { do: 'look', text: 'Sensitivity 灵敏度', value: LOOKS[SET.look] ?? 'as made' },
+        { do: 'hint', text: 'Controls hint 按键提示', value: SET.hint !== false ? 'on' : 'off' },
+        !duel && tutorial && { do: 'tutorial', text: 'Replay tutorial 重播引导' },
         { do: 'view', text: 'View', value: SET.behind ? 'from behind him' : 'through his eyes' },
-        dev && { do: 'look', text: 'Looking about', value: LOOKS[SET.look] ?? 'as made' },
         { do: 'padkind', text: 'Controller shown as', value: KINDS.find(([k]) => k === SET.pad)?.[1] ?? KINDS[0][1] },
         BACK,
       ],
@@ -629,8 +684,12 @@ if (!capture) {
       else if (act === 'copy') net.invite().then((r) => { copied = r; menu.draw(); });
       else if (act === 'sandbox') { const u = new URL(location.href); u.searchParams.set('sandbox', ''); location.href = u.toString().replace('sandbox=', 'sandbox'); }
       else if (act === 'pick') pickRules(l.rules);
+      else if (act === 'quality') { const i = QUALITY_MODES.indexOf(SET.quality ?? 'auto'); SET.quality = QUALITY_MODES[(i + 1) % QUALITY_MODES.length]; settle(); menu.draw(); }
+      else if (act === 'volume') { const i = VOLUMES.indexOf(SET.volume ?? 75); SET.volume = VOLUMES[(i + 1) % VOLUMES.length]; settle(); menu.draw(); }
       else if (act === 'sound') { SET.sound = !SET.sound; settle(); menu.draw(); }
       else if (act === 'music') { SET.music = !SET.music; settle(); menu.draw(); }
+      else if (act === 'hint') { SET.hint = SET.hint === false; settle(); menu.draw(); }
+      else if (act === 'tutorial') { tutorial?.replay(spells); if (begun) setPaused(false); else menu.draw(); }
       else if (act === 'menus') { const i = MENUS.findIndex(([k]) => k === SET.menu); SET.menu = MENUS[(i + 1) % MENUS.length][0]; settle(); menu.draw(); setTimeout(() => sound?.cue('menu', { what: 'choose', set: SET.menu }), 260); }
       else if (act === 'piece') { const all = music.pieces, i = all.findIndex((p) => p.id === SET.piece); SET.piece = all[(i + 1) % all.length].id; settle(); menu.draw(); }
       else if (act === 'view') { SET.behind = !SET.behind; settle(); menu.draw(); }
@@ -698,7 +757,8 @@ if (!capture) {
   });
   addEventListener('keydown', (e) => {
     useDevice('keys');
-    if (e.code === 'KeyH') hint.classList.toggle('off');
+    if (e.code === 'KeyH' && !e.repeat) { SET.hint = SET.hint === false; settle(); if (menu?.shown) menu.draw(); }
+    if (e.code === 'F1' && !e.repeat && begun && !paused) { e.preventDefault(); tutorial?.skip(); return; }
     if (!begun) { if (titleOn) { if (menu.key(e)) e.preventDefault(); } else if (!['F11', 'F12'].includes(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) start(false); return; }
     // (a menu over the game takes the keys; P carries on as it stopped)
     if (menu?.shown) { if (e.code === 'KeyP' && !e.repeat) { if (paused) setPaused(false); else if (net?.playing) shut(); } else if (menu.key(e)) e.preventDefault(); return; }
@@ -709,7 +769,7 @@ if (!capture) {
     // (which rules: against the game's own rival, anyone's keys; against a player, the room's maker's)
     if (dev && duel && KEYS[e.code] && !e.repeat && (!net.playing || net.state.maker)) pickRules(KEYS[e.code]);
   });
-  addEventListener('mousedown', () => { useDevice('keys'); if (!begun) { if (!titleOn) start(false); } else if (paused) { if (!menu) { dom.requestPointerLock?.()?.catch?.(() => {}); setPaused(false); } } else if (!locked && !menu?.shown && !testing) dom.requestPointerLock?.()?.catch?.(() => {}); });
+  addEventListener('mousedown', (e) => { if (e.target?.closest?.('#tutorial')) return; useDevice('keys'); if (!begun) { if (!titleOn) start(false); } else if (paused) { if (!menu) { dom.requestPointerLock?.()?.catch?.(() => {}); setPaused(false); } } else if (!locked && !menu?.shown && !testing) dom.requestPointerLock?.()?.catch?.(() => {}); });
   // A pad, looked at every frame, even while the game is stopped: any of its buttons says it is what is in hand; in a
   // menu its d-pad or left stick moves, its bottom button chooses and its right one goes back; and Start stops the
   // game and starts it again (against another player, lays the menu over the fight and takes it off).
@@ -738,8 +798,8 @@ if (!capture) {
   requestAnimationFrame(padWatch);
   // (with a pad plugged in, they are told it can begin the game too)
   addEventListener('gamepadconnected', () => { if (!testing) begin.textContent = 'Click, or press any button, to begin'; });
-  // Patch may ask for less to be drawn on a PC that struggles: it lowers the pixel ratio the page sees, so the view is fitted again
-  window.patch?.addEventListener?.('qualitychange', () => { renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); fitView(); });
+  // Patch may ask for less to be drawn on a PC that struggles: respect active quality tier when refitting view
+  window.patch?.addEventListener?.('qualitychange', () => { quality.applyTier(quality.tier); });
   // ready: the bar is full, and they are asked to begin
   ready = true;
   bar?.style.setProperty('--p', 1);
@@ -770,4 +830,4 @@ lab.ready = true;
 // for the measuring tools
 window.__block = { ready: true, timings, set() {} };
 // (the measuring tools go straight in)
-lab.begin = () => { if (!begun) { leaveTitle?.(); begun = true; title?.remove(); run(); } };
+lab.begin = () => { if (!begun) { leaveTitle?.(); begun = true; title?.remove(); tutorial?.start(spells); run(); } };
