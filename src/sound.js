@@ -1038,7 +1038,78 @@ export function createSound({ offline = 0 } = {}) {
       const h = hear(o), level = 0.35 + 0.65 * h.near;
       play('leaves', { at, gain: 0.7 * level, rate: 0.75 + 0.3 * R(), pan: h.pan, air: 0.3 });
       const g = play('treetops', { at, loop: true, gain: 1.2 * level, rate: 1.2, pan: h.pan, air: 0.3, shape: [[0, 0.1], [0.2, 1], [1.8, 0.001]] }); g?.stop(at + 1.9);
+      return;
     }
+    try {
+      const tone = (type, f0, f1, dur, gain, to = head) => {
+        const osc = O(type, f0), g = G(0.0001);
+        env(osc.frequency, at, [[0, f0], [dur, f1]], true);
+        env(g.gain, at, [[0, 0.0001], [0.012, gain], [dur, 0.0001]], true);
+        chain(osc, g, to);
+        osc.start(at); osc.stop(at + dur + 0.02);
+      };
+      const puff = (type, freq, q, dur, gain, pan = 0, to = mix) => {
+        const g = G(0.0001);
+        env(g.gain, at, [[0, 0.0001], [0.015, gain], [dur, 0.0001]], true);
+        send(chain(noise('pink', at, at + dur + 0.02), F(type, freq, q), g, P(pan)), { air: 0.25 });
+      };
+      if (what === 'fullCharge') {
+        tone('sine', 880, 1320, 0.22, 0.16);
+        tone('triangle', 1320, 1760, 0.18, 0.09);
+      } else if (what === 'hitWood') {
+        const lvl = Math.min(1.4, o?.intensity ?? 1);
+        tone('triangle', 260 + 80 * R(), 130, 0.16, 0.22 * lvl, mix);
+        puff('bandpass', 620 + 220 * R(), 1.4, 0.18, 0.35 * lvl);
+      } else if (what === 'hitStone') {
+        const lvl = Math.min(1.4, o?.intensity ?? 1);
+        tone('sine', 110, 48, 0.24, 0.34 * lvl, mix);
+        puff('bandpass', 1750 + 400 * R(), 1.8, 0.14, 0.3 * lvl);
+      } else if (what === 'hitGrass') {
+        const lvl = Math.min(1.2, o?.intensity ?? 0.8);
+        puff('bandpass', 1200 + 300 * R(), 0.9, 0.22, 0.22 * lvl);
+      } else if (what === 'hitAir') {
+        tone('sine', 640, 420, 0.16, 0.08);
+        puff('highpass', 2400, 0.7, 0.14, 0.08);
+      } else if (what === 'iceShatter') {
+        [2200, 2950, 3600, 4200].forEach((f, idx) => {
+          const osc = O('sine', f), g = G(0.0001), st = at + idx * 0.022;
+          env(osc.frequency, st, [[0, f], [0.18, f * 0.78]], true);
+          env(g.gain, st, [[0, 0.0001], [0.008, 0.16], [0.22, 0.0001]], true);
+          chain(osc, g, mix); osc.start(st); osc.stop(st + 0.24);
+        });
+        puff('highpass', 3200, 0.9, 0.24, 0.32);
+      } else if (what === 'gatherPull') {
+        tone('sine', 140, 280, 0.28, 0.12);
+      } else if (what === 'gatherRelease') {
+        tone('sine', 220, 72, 0.42, 0.35, mix);
+        puff('lowpass', 700, 0.8, 0.38, 0.45);
+      } else if (what === 'zenithCharge') {
+        tone('sine', 220, 330, 0.4, 0.12);
+        tone('triangle', 440, 660, 0.4, 0.08);
+      } else if (what === 'zenithBeam') {
+        tone('sawtooth', 160, 54, 0.85, 0.26, mix);
+        tone('sine', 520, 260, 0.7, 0.18, mix);
+        puff('lowpass', 1800, 0.6, 0.9, 0.6);
+      } else if (what === 'hollowFire') {
+        tone('sawtooth', 320, 640, 0.35, 0.16, mix);
+        puff('bandpass', 1400, 1.5, 0.3, 0.28);
+      } else if (what === 'hollowBore') {
+        tone('triangle', 220, 95, 0.2, 0.26, mix);
+        puff('bandpass', 1100, 1.3, 0.22, 0.38);
+      } else if (what === 'levelUp') {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+          const osc = O('sine', f), g = G(0.0001), st = at + i * 0.075;
+          env(g.gain, st, [[0, 0.0001], [0.02, 0.16], [0.3, 0.0001]], true);
+          chain(osc, g, head); osc.start(st); osc.stop(st + 0.32);
+        });
+      } else if (what === 'combo') {
+        [293.66, 440, 587.33].forEach((f, i) => {
+          const osc = O('triangle', f), g = G(0.0001), st = at + i * 0.04;
+          env(g.gain, st, [[0, 0.0001], [0.025, 0.18], [0.45, 0.0001]], true);
+          chain(osc, g, head); osc.start(st); osc.stop(st + 0.48);
+        });
+      }
+    } catch { /* keep silent if audio context busy */ }
   }
 
   // ---- their own footsteps

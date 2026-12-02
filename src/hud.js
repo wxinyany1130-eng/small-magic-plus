@@ -44,7 +44,23 @@ const EMBLEMS = {
   cleave: [{ d: 'M-10.4 7.4 L10.4 -7.4', thin: true }, { d: 'M-8.6 5.2 Q0 0.6 8.6 -5.8 Q0 -0.6 -8.6 5.2 Z', fill: true }],
   // a funnel: bands of it, narrowing and leaning as they go down
   tornado: [{ d: 'M-9 -8 Q0 -5.4 9 -8 M-7 -4.2 Q0.4 -1.8 7.4 -4.4 M-4.6 -0.4 Q0.8 1.6 5.6 -0.6 M-2.4 3.4 Q1 5 4 3.2 M-0.4 7 Q1.2 8.2 2.6 7' }],
+  // gather: converging arcs pulling toward a dense center
+  gather: [
+    { d: 'M-8.5 -4 A9.2 9.2 0 0 1 6 -7 M8.5 4 A9.2 9.2 0 0 1 -6 7 M-5.2 4.2 L0 0 L5.2 -4.2' },
+    { d: 'M0 -2.6 A2.6 2.6 0 1 1 0 2.6 A2.6 2.6 0 1 1 0 -2.6 Z', fill: true },
+  ],
+  // zenith: a radiant sun pillar descending into a ground seal
+  zenith: [
+    { d: 'M-3.6 -9.2 V9.2 M3.6 -9.2 V9.2 M-8.4 6.2 H8.4 M-6.4 -5.8 H6.4' },
+    { d: 'M-1.5 -9.2 H1.5 V9.2 H-1.5 Z', fill: true },
+  ],
+  // hollow: concentric piercing drill rings
+  hollow: [
+    { d: 'M0 -8.4 A8.4 8.4 0 1 1 -0.1 -8.4 Z M0 -4.6 A4.6 4.6 0 1 1 -0.1 -4.6 Z M-10 0 H-4 M4 0 H10 M0 -10 V-4 M0 4 V10' },
+    { d: 'M0 -1.6 A1.6 1.6 0 1 1 -0.1 -1.6 Z', fill: true },
+  ],
 };
+const KEY_CAPS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
 
 const el = (tag, at, to) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); to?.appendChild(e); return e; };
 
@@ -57,6 +73,7 @@ export function spellBar(box, spells, art = 'ui/') {
   const items = spells.map((s, i) => {
     const it = document.createElement('div');
     it.className = 'spell'; it.style.setProperty('--c', s.colour);
+    it.dataset.key = s.key; it.dataset.name = s.label ?? s.name ?? '';
     const svg = el('svg', { viewBox: '-20 -20 40 40' }, null);
     el('circle', { r: 18.6, class: 'disc' }, svg);
     el('circle', { r: 18.6, class: 'rim' }, svg);
@@ -74,7 +91,7 @@ export function spellBar(box, spells, art = 'ui/') {
     img.addEventListener('error', () => img.remove());
     img.src = `${art}${i + 1}.webp`;
     it.appendChild(img);
-    const key = document.createElement('i'); key.textContent = i + 1; it.appendChild(key);
+    const key = document.createElement('i'); key.textContent = KEY_CAPS[i] ?? String(i + 1); it.appendChild(key);
     row.appendChild(it);
     return it;
   });
@@ -82,15 +99,16 @@ export function spellBar(box, spells, art = 'ui/') {
   return {
     select(i) {
       if (i === now) return;
-      if (items[now]) { items[now].classList.remove('on'); items[now].style.removeProperty('--g'); }
+      if (items[now]) { items[now].classList.remove('on', 'full-charge'); items[now].style.removeProperty('--g'); }
       now = i; told = 0;
       items[i]?.classList.add('on');
-      name.textContent = spells[i]?.name ?? ''; name.style.setProperty('--c', spells[i]?.colour ?? '#fff');
+      name.textContent = spells[i]?.label ?? spells[i]?.name ?? ''; name.style.setProperty('--c', spells[i]?.colour ?? '#fff');
       // (the name is written afresh each time, so that it is seen to change)
       name.classList.remove('in'); void name.offsetWidth; name.classList.add('in');
     },
     charge(v) {
       v = Math.max(0, Math.min(1, v));
+      items[now]?.classList.toggle('full-charge', v >= 0.98);
       if (Math.abs(v - told) < 0.01 && !(v === 0 && told !== 0)) return;
       told = v; items[now]?.style.setProperty('--g', v.toFixed(2));
     },

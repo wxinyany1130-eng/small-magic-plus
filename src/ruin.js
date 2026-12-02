@@ -427,7 +427,7 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
     if (!C || C.live || renewing) return;
     C.live = true;
     const welds = new Set();
-    for (const k of C.ks) { if (!cap[k]) s.bodies[ids[k]]?.setFixed(false); for (const i of s.weldsOf[ids[k]]) welds.add(i); }
+    for (const k of C.ks) { if (!cap[k] && frozenUntil[k] <= frostClock) s.bodies[ids[k]]?.setFixed(false); for (const i of s.weldsOf[ids[k]]) welds.add(i); }
     // (its welds are given back what they carried when it was put to rest: held fast, they had forgotten)
     s.recall(welds);
   };
@@ -482,6 +482,16 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
   draw();
   // (as they stand now, newly raised: kept, so that all of it can be put back)
   const pos0 = pos.slice(), rot0 = rot.slice();
+  const tintAttr = mesh.geometry.attributes.aTint, tint0 = tintAttr.array.slice();
+  const frozenUntil = new Float32Array(ids.length);
+  let frostClock = 0, lastShattered = 0;
+  const setPieceFrost = (k, on) => {
+    const off = k * 3;
+    const r = on ? 0.52 : tint0[off], g = on ? 0.86 : tint0[off + 1], b = on ? 1.05 : tint0[off + 2];
+    if (Math.abs(tintAttr.array[off] - r) < 1e-4 && Math.abs(tintAttr.array[off + 1] - g) < 1e-4 && Math.abs(tintAttr.array[off + 2] - b) < 1e-4) return false;
+    tintAttr.array[off] = r; tintAttr.array[off + 1] = g; tintAttr.array[off + 2] = b;
+    return true;
+  };
   let trees0 = null;
   // (they are raised and standing: all are held fast from the first, until something reaches them)
   holdAll(); asleep = true;
@@ -584,6 +594,18 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
     get fallen() { let f = 0; for (let k = 0; k < ids.length; k++) { const a = s.pieces[ids[k]].pos; if (Math.hypot(pos[k * 3] - a[0], pos[k * 3 + 1] - a[1], pos[k * 3 + 2] - a[2]) > 0.5) f++; } return f; },
     update(dt) {
       if (replay) { draw(); for (const g of groves) { if (g.state !== 'stand' && g.state !== 'logs') follow(g); show(g); } if (stirred) { PT.tex.needsUpdate = true; stirred = false; } return; }
+      if (dt > 0) {
+        frostClock += dt;
+        let thawed = false;
+        for (let k = 0; k < ids.length; k++) {
+          if (frozenUntil[k] > 0 && frostClock >= frozenUntil[k]) {
+            frozenUntil[k] = 0;
+            if (setPieceFrost(k, false)) thawed = true;
+            if (!cap[k] && compOf[k] >= 0 && comps[compOf[k]]?.live) s.bodies[ids[k]]?.setFixed(false);
+          }
+        }
+        if (thawed) tintAttr.needsUpdate = true;
+      }
       if (easing > 0) { easing = Math.max(0, easing - dt); world.gravity = [0, 0, -GRAVITY * (1 - easing / EASE) ** 2]; }
       // (what a singularity held is given back to the physics, so many a frame: let go first, then set moving, as letting go stills a body)
       for (let n = 0; n < OUT && outgoing.length; n++) {
@@ -685,6 +707,8 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
       renewing = true;
       const cutAttr = mesh.geometry.attributes.aCut; cutAttr.array.fill(0); cutAttr.needsUpdate = true;
       const clipAttr = mesh.geometry.attributes.aClip; clipAttr.array.fill(0); clipAttr.needsUpdate = true;
+      frozenUntil.fill(0); lastShattered = 0;
+      tintAttr.array.set(tint0); tintAttr.needsUpdate = true;
       halves.length = 0; mesh.count = ids.length;
       seenP.fill(1e9);
       return { mended };
@@ -825,7 +849,7 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
       wake();
       const c = toPhys(p);
       rouse(c[0], c[1], c[2], radius + 3);
-      let reached = 0;
+      let reached = 0, shattered = 0, tintDirty = false;
       // (trees: those near are destroyed, their trunks thrown as logs; those further off are thrown down, away from it)
       for (const g of groves) {
         if (g.state === 'logs' || g.state === 'held') continue;
@@ -838,12 +862,24 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
         if (!body || (partOfK[k] && !logK[k])) continue;
         const dx = pos[k * 3] - c[0], dy = pos[k * 3 + 1] - c[1], dz = pos[k * 3 + 2] - c[2] + 0.3, d = Math.hypot(dx, dy, dz);
         if (d > radius) continue;
-        const f = 1 - d / radius, mass = s.mass[ids[k]], v = (power * 12 * Math.pow(f, 1.5)) / Math.max(d, 0.3);
-        if (f > 0.42) s.release(ids[k]);
+        const frozen = frozenUntil[k] > frostClock;
+        const f = 1 - d / radius, mass = s.mass[ids[k]], v = ((power * (frozen ? 2.2 : 1)) * 12 * Math.pow(f, 1.5)) / Math.max(d, 0.3);
+        if (frozen) {
+          frozenUntil[k] = 0;
+          if (setPieceFrost(k, false)) tintDirty = true;
+          body.setFixed(false);
+          s.release(ids[k]);
+          shattered++;
+          if (fx && shattered <= 24) {
+            fx.spawn({ kind: 3, x: pos[k * 3], y: pos[k * 3 + 2], z: -pos[k * 3 + 1], vx: fx.rnd(6), vy: 2 + 5 * Math.random(), vz: fx.rnd(6), life: 0.7, size: [0.14, 0.03], colour: [0.65, 0.92, 1], grav: -8 });
+          }
+        } else if (f > 0.42) s.release(ids[k]);
         body.applyImpulse([dx * v * mass, dy * v * mass, dz * v * mass]);
         body.applyAngularImpulse([(Math.random() - 0.5) * mass * f, (Math.random() - 0.5) * mass * f, (Math.random() - 0.5) * mass * f]);
         reached++;
       }
+      if (tintDirty) tintAttr.needsUpdate = true;
+      lastShattered = shattered;
       return reached;
     },
     /** Something draws them to it. Those within `reach` of c are taken, the nearest first: torn from their welds, lifted
@@ -1207,6 +1243,187 @@ export async function createRuin({ air, meadow, scene, fx, say, turn }) {
         const f = (1 - d / wide) * accel * dt * s.mass[ids[k]];
         body.applyImpulse([dx * f, -dz * f, 0.15 * f]);
       }
+    },
+    get lastShattered() { return lastShattered; },
+    get frozenCount() { let n = 0; for (let k = 0; k < frozenUntil.length; k++) if (frozenUntil[k] > frostClock) n++; return n; },
+    materialAt(p, radius = 1.8) {
+      const c = toPhys(p);
+      let bestD = radius, found = null;
+      for (let k = 0; k < ids.length; k++) {
+        const pc = s.pieces[ids[k]];
+        if (!pc || pc.mat === 'ground' || pc.mat === 'earth' || (partOfK[k] && !logK[k])) continue;
+        const h = pc.size;
+        local(k, P.set(c[0] - pos[k * 3], c[1] - pos[k * 3 + 1], c[2] - pos[k * 3 + 2]), loc);
+        const dx = Math.max(Math.abs(loc.x) - h[0] / 2, 0);
+        const dy = Math.max(Math.abs(loc.y) - h[1] / 2, 0);
+        const dz = Math.max(Math.abs(loc.z) - h[2] / 2, 0);
+        const d = Math.hypot(dx, dy, dz);
+        if (d < bestD) {
+          bestD = d;
+          found = (MATS[pc.mat]?.sound === 'wood' || pc.mat === 'timber' || pc.mat === 'board' || pc.role === 'hay') ? 'wood' : 'stone';
+          if (d < 0.02) break;
+        }
+      }
+      return found;
+    },
+    freezeAt(p, radius, duration = 7.0) {
+      const c = toPhys(p);
+      let n = 0, dirty = false;
+      for (let k = 0; k < ids.length; k++) {
+        const pc = s.pieces[ids[k]], body = s.bodies[ids[k]];
+        if (!pc || !body || cap[k] || partOfK[k] || pc.fixed || pc.mat === 'ground') continue;
+        const d = Math.hypot(pos[k * 3] - c[0], pos[k * 3 + 1] - c[1], pos[k * 3 + 2] - c[2]);
+        if (d > radius) continue;
+        frozenUntil[k] = Math.max(frozenUntil[k], frostClock + duration);
+        if (!body.fixed) {
+          body.set({ velocity: [0, 0, 0], angularVelocity: [0, 0, 0] });
+          body.setFixed(true);
+        }
+        if (setPieceFrost(k, true)) dirty = true;
+        n++;
+      }
+      if (dirty) tintAttr.needsUpdate = true;
+      return n;
+    },
+    thawAt(p, radius) {
+      const c = toPhys(p);
+      let n = 0, dirty = false;
+      for (let k = 0; k < ids.length; k++) {
+        if (frozenUntil[k] <= frostClock) continue;
+        const d = Math.hypot(pos[k * 3] - c[0], pos[k * 3 + 1] - c[1], pos[k * 3 + 2] - c[2]);
+        if (d > radius) continue;
+        frozenUntil[k] = 0;
+        if (setPieceFrost(k, false)) dirty = true;
+        if (!cap[k] && compOf[k] >= 0 && comps[compOf[k]]?.live) s.bodies[ids[k]]?.setFixed(false);
+        n++;
+      }
+      if (dirty) tintAttr.needsUpdate = true;
+      return n;
+    },
+    gatherPull(center, radius, strength, dt, reform = false) {
+      wake();
+      const c = toPhys(center);
+      rouse(c[0], c[1], c[2], Math.min(radius, 12));
+      let pulled = 0, woodCount = 0, stoneCount = 0;
+      for (let k = 0; k < ids.length; k++) {
+        const pc = s.pieces[ids[k]], body = s.bodies[ids[k]];
+        if (!pc || !body || cap[k] || (partOfK[k] && !logK[k]) || pc.fixed || pc.mat === 'ground' || frozenUntil[k] > frostClock) continue;
+        if (reform) {
+          const hx = pos0[k * 3] - pos[k * 3], hy = pos0[k * 3 + 1] - pos[k * 3 + 1], hz = pos0[k * 3 + 2] - pos[k * 3 + 2];
+          const hd = Math.hypot(hx, hy, hz);
+          if (hd < 0.25) continue;
+          const dc = Math.hypot(pos[k * 3] - c[0], pos[k * 3 + 1] - c[1], pos[k * 3 + 2] - c[2]);
+          if (dc > radius * 1.4 && hd > radius * 1.4) continue;
+          if (s.weldsOf[ids[k]].some((i) => s.joints[i])) s.release(ids[k]);
+          if (body.fixed) body.setFixed(false);
+          if (hd < 0.7) {
+            body.set({ position: [pos0[k * 3], pos0[k * 3 + 1], pos0[k * 3 + 2]], rotation: [rot0[k * 4], rot0[k * 4 + 1], rot0[k * 4 + 2], rot0[k * 4 + 3]], velocity: [0, 0, 0], angularVelocity: [0, 0, 0] });
+            body.setFixed(true);
+          } else {
+            const sp = Math.min(10, 4 + hd * 1.8) * strength;
+            const mass = s.mass[ids[k]];
+            body.applyImpulse([(hx / hd) * sp * mass * dt * 6, (hy / hd) * sp * mass * dt * 6, (hz / hd) * sp * mass * dt * 6]);
+          }
+          pulled++;
+          continue;
+        }
+        const dx = c[0] - pos[k * 3], dy = c[1] - pos[k * 3 + 1], dz = c[2] - pos[k * 3 + 2];
+        const d = Math.hypot(dx, dy, dz);
+        if (d > radius || d < 0.05) continue;
+        const welded = s.weldsOf[ids[k]].some((i) => s.joints[i]);
+        if (welded) {
+          if (strength > 1.35 && d < radius * 0.48) s.release(ids[k]);
+          else continue;
+        }
+        if (body.fixed) body.setFixed(false);
+        const f = Math.min(14, (1 - d / radius) * 18 * strength) * s.mass[ids[k]] * dt;
+        body.applyImpulse([(dx / d) * f + (-dy / d) * f * 0.35, (dy / d) * f + (dx / d) * f * 0.35, (dz / d) * f + 0.15 * f]);
+        pulled++;
+        if (MATS[pc.mat]?.sound === 'wood') woodCount++; else stoneCount++;
+      }
+      return { pulled, woodCount, stoneCount };
+    },
+    gatherThrow(center, dir, radius, speed) {
+      wake();
+      const c = toPhys(center), vd = [dir.x, -dir.z, dir.y];
+      let thrown = 0, totalMass = 0;
+      for (let k = 0; k < ids.length; k++) {
+        const pc = s.pieces[ids[k]], body = s.bodies[ids[k]];
+        if (!pc || !body || cap[k] || (partOfK[k] && !logK[k]) || pc.fixed || pc.mat === 'ground') continue;
+        if (s.weldsOf[ids[k]].some((i) => s.joints[i])) continue;
+        const d = Math.hypot(pos[k * 3] - c[0], pos[k * 3 + 1] - c[1], pos[k * 3 + 2] - c[2]);
+        if (d > radius) continue;
+        if (body.fixed) body.setFixed(false);
+        const sp = Math.min(35, speed) * (0.8 + 0.4 * Math.random()), mass = s.mass[ids[k]];
+        body.applyImpulse([vd[0] * sp * mass, vd[1] * sp * mass, (vd[2] + 0.12) * sp * mass]);
+        thrown++;
+        totalMass += mass;
+      }
+      return { thrown, totalMass };
+    },
+    columnStrike(center, radius, power) {
+      wake();
+      const c = toPhys(center);
+      rouse(c[0], c[1], null, radius + 3);
+      let hitCount = 0, woodCount = 0, stoneCount = 0, shattered = 0, tintDirty = false;
+      for (const g of groves) {
+        if (g.state === 'logs' || g.state === 'held') continue;
+        const cg = middle(g), dx = cg[0] - c[0], dy = cg[1] - c[1], d = Math.hypot(dx, dy);
+        if (d < radius * 1.15) toLogs(g, (at) => { const ex = at[0] - c[0], ey = at[1] - c[1], l = Math.hypot(ex, ey) || 1; return [(ex / l) * 9, (ey / l) * 9, 5 + 4 * Math.random()]; });
+        else if (d < radius * 2.0) fall(g, dx, dy);
+      }
+      for (let k = 0; k < ids.length; k++) {
+        const pc = s.pieces[ids[k]], body = s.bodies[ids[k]];
+        if (!pc || !body || pc.mat === 'ground' || (partOfK[k] && !logK[k])) continue;
+        const dx = pos[k * 3] - c[0], dy = pos[k * 3 + 1] - c[1], d = Math.hypot(dx, dy);
+        if (d > radius * 1.15) continue;
+        const frozen = frozenUntil[k] > frostClock;
+        if (frozen) { frozenUntil[k] = 0; if (setPieceFrost(k, false)) tintDirty = true; body.setFixed(false); shattered++; }
+        s.release(ids[k]);
+        if (body.fixed) body.setFixed(false);
+        const f = Math.max(0.25, 1 - d / (radius * 1.25)), mass = s.mass[ids[k]];
+        const sp = power * (frozen ? 2.0 : 1.0) * 14 * f, l = d || 1;
+        body.applyImpulse([(dx / l) * sp * mass, (dy / l) * sp * mass, (3 + 7 * f) * mass]);
+        hitCount++;
+        if (MATS[pc.mat]?.sound === 'wood') woodCount++; else stoneCount++;
+      }
+      if (tintDirty) tintAttr.needsUpdate = true;
+      lastShattered = shattered;
+      return { hitCount, woodCount, stoneCount, shattered };
+    },
+    boreAt(p, dir, radius, power) {
+      wake();
+      const c = toPhys(p), vd = [dir.x, -dir.z, dir.y];
+      rouse(c[0], c[1], c[2], radius + 2.5);
+      let hitCount = 0, wood = 0, stone = 0, tintDirty = false;
+      for (let k = 0; k < ids.length; k++) {
+        const pc = s.pieces[ids[k]], body = s.bodies[ids[k]];
+        if (!pc || !body || pc.mat === 'ground' || pc.mat === 'earth' || (partOfK[k] && !logK[k])) continue;
+        const dx = pos[k * 3] - c[0], dy = pos[k * 3 + 1] - c[1], dz = pos[k * 3 + 2] - c[2];
+        const d = Math.hypot(dx, dy, dz);
+        if (d > radius) continue;
+        if (frozenUntil[k] > frostClock) { frozenUntil[k] = 0; if (setPieceFrost(k, false)) tintDirty = true; }
+        s.release(ids[k]);
+        if (body.fixed) body.setFixed(false);
+        const f = 1 - d / radius, mass = s.mass[ids[k]], l = d || 1;
+        const fwd = power * (8 + 8 * f) * mass, radial = power * 5 * f * mass;
+        body.applyImpulse([vd[0] * fwd + (dx / l) * radial, vd[1] * fwd + (dy / l) * radial, vd[2] * fwd + (dz / l) * radial + 1.5 * mass]);
+        hitCount++;
+        if (MATS[pc.mat]?.sound === 'wood') wood++; else stone++;
+      }
+      if (tintDirty) tintAttr.needsUpdate = true;
+      return { hitCount, mat: wood > stone ? 'wood' : 'stone' };
+    },
+    destructionStats() {
+      let total = 0, fallen = 0;
+      for (let k = 0; k < ids.length; k++) {
+        const pc = s.pieces[ids[k]];
+        if (!pc || pc.mat === 'ground' || pc.mat === 'earth') continue;
+        total++;
+        const a = pc.pos;
+        if (Math.hypot(pos[k * 3] - a[0], pos[k * 3 + 1] - a[1], pos[k * 3 + 2] - a[2]) > 0.5) fallen++;
+      }
+      return { total, fallen, broken: s.broken, pct: total ? Math.min(100, Math.round((fallen / total) * 1000) / 10) : 0 };
     },
   };
   trees0 = api.memory.trees();
