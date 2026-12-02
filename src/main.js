@@ -31,8 +31,8 @@ import { createSpells, SPELLS, COLOSSUS } from './spells.js';
 import { createSound } from './sound.js';
 import { createTime } from './time.js';
 import { spellBar } from './hud.js';
-import { loadWizard, rehearse } from './wizard.js';
-import { createDuel, RULES } from './duel.js';
+import { createProceduralWizard } from './procedural-wizard.js';
+import { createDuel, RULES, BOT_TIERS, BOT_TIER_ORDER } from './duel.js';
 import { createNet } from './net.js';
 import { createMenu } from './menu.js';
 import { createMusic } from './music.js';
@@ -52,9 +52,15 @@ const capture = q.has('capture'), testing = q.has('patch-test');
 // under the round), the rival calmed or stilled with T, and Settings' menu sounds and looking about.
 const dev = q.has('dev');
 if (dev) document.body.classList.add('dev');
-// A duel, unless the sandbox is asked for: no buildings to break, and the duel's own spells in place of the sandbox's.
-// (And unless there is no wizard to fight as: a copy of the repository has none, and is the sandbox. Said further down.)
-let duelling = !q.has('sandbox') && !q.has('nowizard');
+// Sandbox opens by default; ?duel enters 1v1 Best-of-3 local duel mode (without buildings, using procedural wizards).
+let duelling = q.has('duel') && !q.has('sandbox') && !q.has('nowizard');
+if (duelling) document.body.classList.add('duelling');
+const goMode = (toDuel) => {
+  const u = new URL(location.href);
+  u.searchParams.delete('sandbox');
+  if (toDuel) u.searchParams.set('duel', ''); else u.searchParams.delete('duel');
+  location.href = u.toString().replace(/=(?=&|$)/g, '');
+};
 // What is missing from this copy, said where it is seen: one line at the foot of the page.
 const lacking = [];
 const lack = (text) => { lacking.push(text); const note = document.getElementById('note'); if (note) { note.textContent = lacking.join(' · '); note.hidden = false; } };
@@ -124,20 +130,14 @@ await turn();
 const walker = new Walker(world);
 const staff = q.has('nostaff') ? null : createStaff({ air, atlas: world.atlas });
 if (staff) { staff.resize(innerWidth / innerHeight); fitting.push(() => staff.resize(innerWidth / innerHeight)); }
-// Wizards: the figure every player is seen as. One is your own, seen only when the view is from behind him (V);
-// the other stands for another player, and for now goes through what a player does by himself, a few paces along the way.
-const wizards = q.has('nowizard') ? null : await loadWizard({ air, world, scene }).catch((e) => { console.warn('no wizard:', e?.message ?? e); return null; });
-// (no wizard in this copy: then there is no duel, and it is the sandbox whole, with its spells and its buildings)
-if (duelling && !wizards) {
-  duelling = false;
-  lack('No duel here: the wizard is not in this copy (MISSING_ASSETS.md says how to get him)');
-  console.info('Duel: none, since public/people/wizard.glb is not here. MISSING_ASSETS.md in the repo says what he is and how to get him. The sandbox plays as it is.');
-}
-const other = wizards?.make() ?? null, me = wizards?.make() ?? null;
+// Wizards: code-generated procedural stylized figures (MIT, zero external GLTF).
+const wizards = q.has('nowizard') ? null : createProceduralWizard({ air, world, scene });
+const me = wizards?.make('you') ?? null;
+const other = duelling && wizards ? wizards.make('foe') : null;
 if (other) { const s = world.start; other.place(s.x + Math.sin(s.yaw) * 7, s.z + Math.cos(s.yaw) * 7, s.yaw + Math.PI); }
-const drill = other && !q.has('still') && !duelling ? rehearse(other, world) : null;
+const drill = null;
 if (me) me.body.visible = false;
-let third = !q.has('first');
+let third = duelling && !q.has('first');
 // (what the spell in hand is doing, as the staff is told it: your own wizard is told the same)
 const spellNow = { colour: '#58d8ff', power: 1, circle: 0, kick: 0 };
 if (staff) {
@@ -280,12 +280,63 @@ trials = !duelling && spells && !capture ? createTrials({
   onToast: showToast,
 }) : null;
 
+const duelResultEl = document.getElementById('duel-result');
+const showDuelResult = ({ winner, won, tier }) => {
+  if (!duelResultEl || capture) return;
+  const idx = BOT_TIER_ORDER.indexOf(tier.id);
+  const nextTier = BOT_TIERS[BOT_TIER_ORDER[(idx + 1) % BOT_TIER_ORDER.length]];
+  duelResultEl.innerHTML = `<div class="dr-title">${winner === 'you' ? '🏆 对决胜利 · VICTORY' : '💀 对决落败 · DEFEAT'}</div>
+    <div class="dr-score">${won.you} : ${won.foe}</div>
+    <div class="dr-tier">AI 难度：${tier.label}（三局两胜）</div>
+    <div class="dr-actions">
+      <button data-action="rematch">再来一局 · Rematch</button>
+      <button data-action="cycleTier">切换难度 (${nextTier.shortLabel})</button>
+      <button data-action="sandbox">返回自由沙盒 · Sandbox</button>
+    </div>`;
+  duelResultEl.hidden = false;
+  const grabEl = document.getElementById('grab');
+  if (grabEl) grabEl.hidden = true;
+  document.exitPointerLock?.();
+};
 // The duel: you and the other wizard, by the same rules.
-const duel = duelling && me && other ? createDuel({ world, air, fx, scene, camera, walker, staff, me, other, sound, dom: capture ? null : renderer.domElement, view: () => third, skill: q.has('bot') ? Math.min(1, Math.max(0, Number(q.get('bot')))) : 0.2, calm: q.has('calm') || testing, asleep: q.has('asleep'), dev, set: q.get('rules') ?? 'duel' }) : null;
+const duel = duelling && me && other ? createDuel({
+  world, air, fx, scene, camera, walker, staff, me, other, sound,
+  dom: capture ? null : renderer.domElement,
+  view: () => third,
+  skill: q.has('bot') ? Math.min(1, Math.max(0, Number(q.get('bot')))) : 0.55,
+  difficulty: q.get('bot') ?? 'normal',
+  onMatchEnd: showDuelResult,
+  calm: q.has('calm') || testing,
+  asleep: q.has('asleep'),
+  dev,
+  set: q.get('rules') ?? 'duel',
+}) : null;
+if (duelResultEl && duel) {
+  duelResultEl.addEventListener('click', (e) => {
+    const btn = e.target?.closest?.('button[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+    if (action === 'rematch') {
+      duelResultEl.hidden = true;
+      duel.again(duel.set);
+      renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
+    } else if (action === 'cycleTier') {
+      const idx = BOT_TIER_ORDER.indexOf(duel.difficulty.id);
+      const nextId = BOT_TIER_ORDER[(idx + 1) % BOT_TIER_ORDER.length];
+      duel.setDifficulty(nextId);
+      if (lab.settings) { lab.settings.botTier = nextId; lab.setSettings?.({ botTier: nextId }); }
+      duelResultEl.hidden = true;
+      duel.again(duel.set);
+      renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
+    } else if (action === 'sandbox') {
+      goMode(false);
+    }
+  });
+}
 // Another player to fight, where the game is played on Patch (net.js); what the page does about it is said further down.
 let onNet = null;
 const net = duel ? createNet({ duel, onChange: (s) => onNet?.(s) }) : null;
-if (duel) { document.getElementById('spells').hidden = true; const h = document.getElementById('hint'); if (h) h.innerHTML = `WASD move &middot; Space jumps, again in the air &middot; Shift dashes, upward with Space<br>Left button throws fire, hold for more &middot; Right button wards &middot; F raises a wall &middot; Q or the wheel sets an explosion &middot; hold E for frost${dev ? ' &middot; T calms or stills the rival' : ''} &middot; V changes the view &middot; P pauses &middot; H hides this${dev ? '<br>5 6 7 8 9 0 change the rules' : ''}`; }
+if (duel) { document.getElementById('spells').hidden = true; const h = document.getElementById('hint'); if (h) h.innerHTML = `WASD 移动 &middot; Space 跳跃/二段跳 &middot; Shift 冲刺（配合 Space 腾空）<br>左键点按闪电 / 按住火焰 &middot; 右键护盾 &middot; F 石墙 &middot; Q/中键爆炸 &middot; E 冰霜 &middot; N 昼夜 &middot; U 天气 &middot; V 视角 &middot; P/Esc 暂停${dev ? ' &middot; 5-0 rules' : ''}`; }
 
 // The one clock. Everything that moves is a function of it; `pace` is how fast it runs (1 as a rule).
 const clock = { pace: 1 };
@@ -669,9 +720,12 @@ if (!capture) {
   const WHY = { left: 'Your rival left', lost: 'The connection was lost', room_full: 'That duel is full', room_not_found: 'That duel is over', room_needs_update: 'Reload the page to play' };
   let copied = null;
   // (in a game with the mouse let go and no menu up, they are told how to take it up again)
-  const told = () => { if (grab) grab.hidden = !(begun && !paused && !locked && !menu?.shown && !testing && device !== 'pad'); };
+  const told = () => {
+    const modalOpen = document.getElementById('duel-result')?.hidden === false || document.getElementById('trial-result')?.hidden === false;
+    if (grab) grab.hidden = !(begun && !paused && !locked && !menu?.shown && !modalOpen && !testing && device !== 'pad');
+  };
   // (what is kept from one visit to the next)
-  const SET = { sound: true, music: true, volume: 75, quality: 'auto', unlimitedMana: false, envTime: 'day', envWeather: 'clear', piece: 'achaidh', menu: 'paper', behind: true, look: 2, hint: true, pad: 'auto' };
+  const SET = { sound: true, music: true, volume: 75, quality: 'auto', unlimitedMana: false, botTier: 'normal', envTime: 'day', envWeather: 'clear', piece: 'achaidh', menu: 'paper', behind: true, look: 2, hint: true, pad: 'auto' };
   const VOLUMES = [0, 25, 50, 75, 100];
   const MENUS = [['paper', 'paper'], ['clicks', 'soft clicks'], ['balafon', 'a balafon'], ['off', 'none']];
   try { Object.assign(SET, JSON.parse(localStorage.getItem('small-magic.settings') ?? '{}')); } catch { /* nothing kept */ }
@@ -682,9 +736,10 @@ if (!capture) {
     if (music) { music.quiet = !SET.sound; music.off = !SET.music; music.piece = SET.piece; music.volume = vol; }
     quality.setMode(SET.quality ?? 'auto');
     skills?.setUnlimited(Boolean(SET.unlimitedMana));
+    if (duel && !q.has('bot')) duel.setDifficulty(SET.botTier ?? 'normal');
     env.apply(SET.envTime ?? 'day', SET.envWeather ?? 'clear');
     if (hint) hint.classList.toggle('off', SET.hint === false);
-    third = Boolean(SET.behind) && Boolean(me) && !q.has('first');
+    if (duel) third = Boolean(SET.behind) && Boolean(me) && !q.has('first');
     input.sensitivity = look0 * (LOOK[SET.look] ?? 1); input.padLook = LOOK[SET.look] ?? 1;
     try { localStorage.setItem('small-magic.settings', JSON.stringify(SET)); } catch { /* nowhere to keep it */ }
   };
@@ -704,16 +759,17 @@ if (!capture) {
     main: () => ({
       text: net?.state.why ? `<p><b>${WHY[net.state.why] ?? 'Could not connect'}</b></p>` : '',
       lines: [
-        { do: 'sandbox', text: 'Sandbox' },
-        { do: 'friend', text: 'Play a friend', off: !online },
-        { do: 'quick', text: 'Quick match', off: !online },
-        { do: 'practise', text: 'Practise' },
+        { do: 'practise', text: '开始对决 · Start Duel (三局两胜)' },
+        duel && { do: 'botTier', text: 'AI 难度 · Difficulty', value: duel.difficulty.label },
+        online && { do: 'friend', text: 'Play a friend' },
+        online && { do: 'quick', text: 'Quick match' },
         dev && { do: 'rules', text: 'Rules', value: duel.sets[rulesKey].name },
-        { do: 'controls', text: 'Controls' },
-        { do: 'settings', text: 'Settings' },
-        { do: 'credits', text: 'Credits' },
+        { do: 'sandbox', text: '返回自由沙盒 · Sandbox' },
+        { do: 'controls', text: 'Controls 操作说明' },
+        { do: 'settings', text: 'Settings 设置' },
+        { do: 'credits', text: 'Credits 致谢' },
       ],
-      after: online ? '' : '<p class="small">Duels against other players are played on Patch</p>',
+      after: online ? '' : '<p class="small">本地 1v1 对决 · 三局两胜制 · 支持简单/普通/困难三档 AI</p>',
     }),
     friend: () => ({ title: 'Play a friend', text: `<p>Send your friend the link</p>${copied && !copied.copied ? `<p class="link">${copied.link}</p>` : ''}`, lines: [{ do: 'copy', text: copied?.copied ? 'Link copied' : 'Copy link' }, BACK] }),
     // (nobody may be looking just then: the wait can be spent against the game's own rival, and the match begins
@@ -734,6 +790,7 @@ if (!capture) {
       title: 'Settings',
       lines: [
         { do: 'quality', text: 'Quality 画质', value: SET.quality === 'auto' ? `自动 (${quality.label})` : (QUALITY_MODE_LABELS[SET.quality] ?? '高') },
+        duel && { do: 'botTier', text: 'AI Difficulty 难度', value: duel.difficulty.label },
         !duel && skills && { do: 'manaMode', text: 'Mana 魔力机制', value: SET.unlimitedMana ? '无限 (自由沙盒)' : '正常 (蓝耗+冷却)' },
         { do: 'envTime', text: 'Time 时段', value: ENV_TIME_LABELS[SET.envTime ?? 'day'] ?? '白昼' },
         { do: 'envWeather', text: 'Weather 天气', value: ENV_WEATHER_LABELS[SET.envWeather ?? 'clear'] ?? '晴朗' },
@@ -773,18 +830,28 @@ if (!capture) {
     // (in a game: stopped, or, against another player, only the mouse let go, for their page goes on)
     pause: () => ({
       title: net?.playing ? '' : 'Paused', esc: 'resume',
-      lines: [
-        { do: 'resume', text: 'Resume' },
-        !duel && skills && { do: 'codex', text: 'Codex 法术图鉴' },
-        !duel && trials && { do: 'trials', text: 'Trials 挑战试炼 (5关)' },
-        { do: 'controls', text: 'Controls' },
-        { do: 'settings', text: 'Settings' },
-        { do: 'leave', text: net?.playing ? 'Leave the duel' : 'Leave to the title' },
-      ],
+      lines: duel
+        ? [
+            { do: 'resume', text: 'Resume 继续对决' },
+            !net?.playing && { do: 'rematch', text: 'Rematch 重新开始' },
+            !net?.playing && { do: 'botTier', text: 'AI 难度 · Difficulty', value: duel.difficulty.label },
+            { do: 'sandbox', text: 'Sandbox 切换自由沙盒' },
+            { do: 'controls', text: 'Controls 操作说明' },
+            { do: 'settings', text: 'Settings 设置' },
+            { do: 'leave', text: net?.playing ? 'Leave the duel' : 'Leave to Duel Title 返回对决标题' },
+          ]
+        : [
+            { do: 'resume', text: 'Resume 继续游戏' },
+            skills && { do: 'codex', text: 'Codex 法术图鉴' },
+            trials && { do: 'trials', text: 'Trials 挑战试炼 (5关)' },
+            { do: 'duel', text: 'Duel 本地对决 (1v1 三局两胜)' },
+            { do: 'controls', text: 'Controls 操作说明' },
+            { do: 'settings', text: 'Settings 设置' },
+          ],
     }),
     credits: () => ({
       title: 'Credits',
-      text: '<p><b>Small Magic</b> is made by blendi, with Patch.</p><p>Music: "Achaidh Cheide", "Enchanted Valley" and "Evening Fall (Harp)" by Kevin MacLeod (incompetech.com), licensed Creative Commons: By Attribution 4.0, creativecommons.org/licenses/by/4.0</p><p>The meadow, the staff, the spells and their circles are made in code. The medallions and the frame of a life are painted with image models.</p><p>The wizard and his moves are from Mixamo. The recordings are from the Sonniss GDC Game Audio Bundles.</p><p>Built on three.js, and on three-avbd by Steven Bobyn for what breaks.</p>',
+      text: '<p><b>Small Magic</b> is made by blendi, with Patch (MIT v2.2.1 base).</p><p>Music: "Achaidh Cheide", "Enchanted Valley" and "Evening Fall (Harp)" by Kevin MacLeod (incompetech.com), licensed Creative Commons: By Attribution 4.0, creativecommons.org/licenses/by/4.0</p><p>Small Magic Plus adds 100% procedural code-built duel wizards, 3-tier AI, 12 spells, skill mastery & elemental combos, 5 challenge trials with stone guardians, and day/dusk/night + rain weather modifiers under MIT.</p><p>Built on three.js, and on three-avbd by Steven Bobyn for what breaks.</p>',
       lines: [BACK],
     }),
   };
@@ -795,11 +862,12 @@ if (!capture) {
   const page = (to) => { lobby.classList.toggle('wide', to === 'codex'); document.body.classList.toggle('blurred', to !== 'main' && !net?.playing); document.body.classList.toggle('menued', begun); if (begun) { deaf = true; if (duel) duel.deaf = true; spells?.release(); } menu.show(to); told(); };
   // (the menu taken off a game that goes on: the keys are the wizard's again, and nothing typed meanwhile is cast)
   const shut = () => { lobby.classList.remove('wide'); menu.hide(); document.body.classList.remove('blurred', 'menued'); deaf = false; input.hush = true; if (duel) { duel.deaf = false; duel.forget(); } told(); };
-  // Out of a game, back to the title. (The sandbox is a different loading of the page: it is left by loading the other.)
+  // Out of a game, back to the title. (Switching between sandbox and duel reloads cleanly.)
   const leave = () => {
-    if (!duel) { const u = new URL(location.href); u.searchParams.delete('sandbox'); location.href = u.toString(); return; }
+    if (!duel) { goMode(false); return; }
     if (net?.playing || warming) net.leave();
     warming = false; seekSay(null);
+    if (duelResultEl) duelResultEl.hidden = true;
     begun = false; paused = false; menuUp = false; sound?.dull(false); document.exitPointerLock?.();
     if (net) net.state.why = null;
     toTitle('main');
@@ -816,7 +884,17 @@ if (!capture) {
       else if (act === 'quick') net.quick();
       else if (act === 'warmup') { warming = true; seekSay('Looking for a rival'); start(device === 'pad'); }
       else if (act === 'copy') net.invite().then((r) => { copied = r; menu.draw(); });
-      else if (act === 'sandbox') { const u = new URL(location.href); u.searchParams.set('sandbox', ''); location.href = u.toString().replace('sandbox=', 'sandbox'); }
+      else if (act === 'sandbox') goMode(false);
+      else if (act === 'duel') goMode(true);
+      else if (act === 'rematch') { if (duelResultEl) duelResultEl.hidden = true; duel?.again(rulesKey); setPaused(false); dom.requestPointerLock?.()?.catch?.(() => {}); }
+      else if (act === 'botTier') {
+        const cur = duel?.difficulty?.id ?? SET.botTier ?? 'normal';
+        const i = BOT_TIER_ORDER.indexOf(cur);
+        SET.botTier = BOT_TIER_ORDER[(i + 1) % BOT_TIER_ORDER.length];
+        duel?.setDifficulty(SET.botTier);
+        settle();
+        menu.draw();
+      }
       else if (act === 'pick') pickRules(l.rules);
       else if (act === 'quality') { const i = QUALITY_MODES.indexOf(SET.quality ?? 'auto'); SET.quality = QUALITY_MODES[(i + 1) % QUALITY_MODES.length]; settle(); menu.draw(); }
       else if (act === 'manaMode') { SET.unlimitedMana = !SET.unlimitedMana; settle(); menu.draw(); }
@@ -889,7 +967,7 @@ if (!capture) {
   document.addEventListener('visibilitychange', () => { shown = !document.hidden; if (music) music.hidden = document.hidden; if (document.hidden) setPaused(true); else run(); });
   document.addEventListener('pointerlockchange', () => {
     const now = document.pointerLockElement === dom;
-    if (locked && !now && !byPad && document.getElementById('trial-result')?.hidden !== false) setPaused(true);
+    if (locked && !now && !byPad && document.getElementById('trial-result')?.hidden !== false && document.getElementById('duel-result')?.hidden !== false) setPaused(true);
     // (against another player nothing stops: the menu is only laid over the fight, and goes when the mouse is taken up)
     if (menu && begun && net?.playing) { if (locked && !now) page('pause'); else if (now && menu.shown) shut(); }
     locked = now; if (now) byPad = false; told();
@@ -912,11 +990,11 @@ if (!capture) {
       else if (menu?.shown) page('trials');
       return;
     }
-    if (e.code === 'KeyN' && !e.repeat && begun && !paused && !duel) {
+    if (e.code === 'KeyN' && !e.repeat && begun && !paused) {
       env.cycleTime(); SET.envTime = env.time; settle(); showToast(`时段切换：${env.label}`, 1800);
       return;
     }
-    if (e.code === 'KeyU' && !e.repeat && begun && !paused && !duel) {
+    if (e.code === 'KeyU' && !e.repeat && begun && !paused) {
       env.toggleWeather(); SET.envWeather = env.weather; settle(); showToast(`天气切换：${env.label}`, 2200);
       return;
     }
@@ -930,7 +1008,7 @@ if (!capture) {
     // (which rules: against the game's own rival, anyone's keys; against a player, the room's maker's)
     if (dev && duel && KEYS[e.code] && !e.repeat && (!net.playing || net.state.maker)) pickRules(KEYS[e.code]);
   });
-  addEventListener('mousedown', (e) => { if (e.target?.closest?.('#tutorial, #trial-result')) return; useDevice('keys'); if (!begun) { if (!titleOn) start(false); } else if (paused) { if (!menu) { dom.requestPointerLock?.()?.catch?.(() => {}); setPaused(false); } } else if (!locked && !menu?.shown && !testing) dom.requestPointerLock?.()?.catch?.(() => {}); });
+  addEventListener('mousedown', (e) => { if (e.target?.closest?.('#tutorial, #trial-result, #duel-result, #enter-duel')) return; useDevice('keys'); if (!begun) { if (!titleOn) start(false); } else if (paused) { if (!menu) { dom.requestPointerLock?.()?.catch?.(() => {}); setPaused(false); } } else if (!locked && !menu?.shown && !testing && document.getElementById('duel-result')?.hidden !== false) dom.requestPointerLock?.()?.catch?.(() => {}); });
   // A pad, looked at every frame, even while the game is stopped: any of its buttons says it is what is in hand; in a
   // menu its d-pad or left stick moves, its bottom button chooses and its right one goes back; and Start stops the
   // game and starts it again (against another player, lays the menu over the fight and takes it off).
@@ -966,6 +1044,11 @@ if (!capture) {
   bar?.style.setProperty('--p', 1);
   loading?.remove();
   if (begin) begin.hidden = titleOn;
+  const enterDuelBtn = document.getElementById('enter-duel');
+  if (enterDuelBtn) {
+    enterDuelBtn.hidden = titleOn;
+    enterDuelBtn.addEventListener('click', (e) => { e.stopPropagation(); goMode(true); });
+  }
   // (a duel: the cover goes, and there is the meadow with the menu over it)
   if (titleOn) { title.classList.add('gone'); setTimeout(() => { title.hidden = true; }, 1400); toTitle('main'); }
   if (testing) start(false);

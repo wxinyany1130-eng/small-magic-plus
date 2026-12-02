@@ -118,7 +118,10 @@
       #reset-tip.done { opacity: 1; transition: opacity 0.05s; }
       body.titled #reset-tip, body.menued #reset-tip, body.shot #reset-tip { display: none; }
       #fps { position: fixed; right: 3.4vh; top: 7.4vh; pointer-events: none; color: #f6ead0; font: 1.45vh/1 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; letter-spacing: 0.14em; text-transform: uppercase; text-shadow: 0 0.1vh 0.5vh rgba(6, 4, 16, 0.8); opacity: 0.78; font-variant-numeric: tabular-nums; }
+      body.duelling #fps { top: auto; bottom: 14px; left: 16px; right: auto; }
       body.titled #fps, body.menued #fps, body.shot #fps { display: none; }
+      #enter-duel { margin: 2.2vh 0 0 0.4vh; padding: 0.9vh 2.1vh; border-radius: 999px; background: rgba(24, 16, 48, 0.78); border: 1px solid rgba(241, 217, 164, 0.58); color: #fff3cf; font: 1.55vh/1.2 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Microsoft YaHei', sans-serif; letter-spacing: 0.14em; cursor: pointer; pointer-events: auto; text-shadow: 0 0.1vh 0.6vh rgba(6, 4, 16, 0.9); transition: background 0.2s, transform 0.2s; }
+      #enter-duel:hover { background: rgba(54, 34, 92, 0.92); transform: translateY(-1px); border-color: #ffe2a0; }
       #toast { position: fixed; left: 50%; top: 10.5vh; transform: translateX(-50%); z-index: 6; max-width: min(500px, 44vw); text-align: center; padding: 0.85vh 2vh; border-radius: 0.6vh; background: rgba(17, 12, 34, 0.84); border: 1px solid rgba(241, 217, 164, 0.45); color: #fff1cf; font: 1.55vh/1.2 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Microsoft YaHei', sans-serif; letter-spacing: 0.08em; pointer-events: none; text-shadow: 0 0.1vh 0.4vh rgba(0, 0, 0, 0.8); transition: opacity 0.25s; }
       #combo-banner { position: fixed; left: 50%; top: 15.5vh; transform: translateX(-50%); z-index: 6; padding: 1.05vh 2.5vh; border-radius: 0.7vh; background: linear-gradient(135deg, rgba(22, 16, 42, 0.92), rgba(45, 29, 70, 0.9)); border: 1px solid rgba(255, 224, 130, 0.75); box-shadow: 0 0.6vh 2.4vh rgba(255, 198, 92, 0.35); color: #fff4cc; font: 1.7vh/1.35 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Microsoft YaHei', sans-serif; text-align: center; pointer-events: none; letter-spacing: 0.06em; }
       #combo-banner.egg { border-color: rgba(125, 255, 154, 0.85); box-shadow: 0 0.6vh 2.4vh rgba(125, 255, 154, 0.35); color: #e2ffe8; }
@@ -240,7 +243,14 @@
       #trial-result .tr-actions { display: flex; justify-content: center; gap: 1.2vh; }
       #trial-result button { cursor: pointer; padding: 0.8vh 2vh; border-radius: 0.5vh; background: rgba(241, 217, 164, 0.16); border: 1px solid rgba(241, 217, 164, 0.55); color: #fff4d6; font: 1.5vh/1.2 'Palatino Linotype', 'Microsoft YaHei', sans-serif; }
       #trial-result button:hover { background: rgba(241, 217, 164, 0.3); }
-      body.titled #dest-meter, body.menued #dest-meter, body.shot #dest-meter, body.titled #trial-hud, body.menued #trial-hud, body.shot #trial-hud, body.titled #trial-result, body.shot #trial-result { display: none; }
+      #duel-result { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; min-width: min(440px, 86vw); padding: 2.4vh 3vh; border-radius: 1vh; background: rgba(14, 10, 30, 0.94); border: 1px solid rgba(255, 217, 138, 0.65); box-shadow: 0 1vh 4vh rgba(0, 0, 0, 0.75); color: #f6ead0; font: 1.65vh/1.5 'Palatino Linotype', 'Microsoft YaHei', sans-serif; text-align: center; pointer-events: auto; }
+      #duel-result .dr-title { font-size: 1.45em; color: #ffe2a0; margin-bottom: 0.6vh; font-weight: 700; }
+      #duel-result .dr-score { font-size: 2.1em; color: #ffd966; letter-spacing: 0.14em; margin-bottom: 0.5vh; font-weight: 700; }
+      #duel-result .dr-tier { margin-bottom: 1.8vh; opacity: 0.86; font-size: 0.95em; }
+      #duel-result .dr-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.1vh; }
+      #duel-result button { cursor: pointer; padding: 0.85vh 1.9vh; border-radius: 0.5vh; background: rgba(241, 217, 164, 0.16); border: 1px solid rgba(241, 217, 164, 0.55); color: #fff4d6; font: 1.5vh/1.2 'Palatino Linotype', 'Microsoft YaHei', sans-serif; }
+      #duel-result button:hover { background: rgba(241, 217, 164, 0.3); }
+      body.titled #dest-meter, body.menued #dest-meter, body.shot #dest-meter, body.titled #trial-hud, body.menued #trial-hud, body.shot #trial-hud, body.titled #trial-result, body.shot #trial-result, body.titled #duel-result, body.shot #duel-result { display: none; }
       .trials-intro { margin: 0 0 1.2vh 4.4vh; max-width: 72vh; font-size: 1.45vh; line-height: 1.4; opacity: 0.85; }
       .trial-row-meta { margin-bottom: 0.3vh; }
       #spells .name { margin: calc(var(--s) * 0.34) 0 0 calc(var(--s) * 0.08); color: #f6ead0; font: calc(var(--s) * 0.3) / 1 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; letter-spacing: 0.34em; text-transform: uppercase;
@@ -261,6 +271,7 @@
         <span class="logo" role="img" aria-label="Small Magic"></span>
         <div id="sigil"></div>
         <div id="said"><span id="loading">Waking the meadow</span><span id="begin" hidden>Click to begin</span></div>
+        <button id="enter-duel" type="button" hidden>⚔ 本地对决 1v1 · Local Duel</button>
       </div>
       <div id="note" hidden></div>
     </div>
@@ -284,6 +295,7 @@
     <div id="dest-meter" hidden><div class="dm-top"><span>破坏度</span><b class="dm-pct">0.0%</b></div><div class="dm-bar"><div class="dm-fill"></div></div></div>
     <div id="trial-hud" hidden></div>
     <div id="trial-result" hidden></div>
+    <div id="duel-result" hidden></div>
     <div id="tutorial" hidden></div>
     <div id="toast" hidden></div>
     <div id="mana-bar" hidden><div class="fill"></div><span class="txt">100 / 100</span></div>

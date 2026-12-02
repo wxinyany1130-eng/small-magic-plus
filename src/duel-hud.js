@@ -15,6 +15,11 @@ import FRAME from './duel-frame.json';
 import { glyph } from './pads.js';
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
+
+const svgUri = (bg1, bg2, hat, trim, eye) =>
+  `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><radialGradient id='g' cx='50%25' cy='45%25' r='60%25'><stop offset='0%25' stop-color='${bg1}'/><stop offset='100%25' stop-color='${bg2}'/></radialGradient></defs><rect width='64' height='64' fill='url(%23g)'/><path d='M14 64 C16 47 22 42 32 42 C42 42 48 47 50 64 Z' fill='${hat}'/><path d='M18 33 L32 8 L44 31 Z' fill='${hat}'/><ellipse cx='32' cy='32' rx='21' ry='5' fill='${hat}' stroke='${trim}' stroke-width='1.5'/><circle cx='32' cy='39' r='9' fill='%23100b1d'/><circle cx='28.5' cy='38.5' r='2.1' fill='${eye}'/><circle cx='35.5' cy='38.5' r='2.1' fill='${eye}'/></svg>")`;
+const PORTRAIT_YOU = svgUri('%2327447a', '%230c091c', '%23233b6e', '%23e5b84b', '%238ce8ff');
+const PORTRAIT_FOE = svgUri('%23611d49', '%23120719', '%2349153a', '%23f26bc4', '%23ff82d6');
 // THE SPELLS OF A DUEL, in the order they are shown. To add one, take one away or move one: this list, and nothing
 // else here. Each has a socket made for it in the frame of your life, whatever their number.
 //   k      its name, and what waits for it (a key of the wizard's `wait`), unless `wait` names another
@@ -62,12 +67,14 @@ const CSS = `
   #duel .life { position: absolute; top: calc(var(--u) * 8); width: var(--lw); aspect-ratio: ${FRAME.w} / ${FRAME.h}; font-size: calc(var(--lw) / 30); }
   #duel .life.you { left: calc(var(--u) * 14); --hi: #fff3c2; --core: #ffc33d; --mid: #f58a14; --deep: #c24a08; --dark: #6f2203; --hot: #ffd76a; --side: #ffb53c; }
   #duel .life.foe { right: calc(var(--u) * 14); --hi: #ffe4f6; --core: #ff8ad8; --mid: #ea44b4; --deep: #a71d86; --dark: #570c50; --hot: #ffb0ea; --side: #ff7fd2; }
-  #duel .life .body { position: absolute; inset: 0; filter: drop-shadow(0 calc(var(--u) * 3) calc(var(--u) * 6) rgba(6,4,16,.7)); }
+  #duel .life .body { position: absolute; inset: 0; }
   #duel .life.foe .body { transform: scaleX(-1); }
   #duel .life .frame { position: absolute; inset: 0; width: 100%; height: 100%; }
   #duel .life .sockets { position: absolute; left: ${FX(FRAME.strip.x)}; top: ${FY(FRAME.strip.y)}; height: ${FY(FRAME.strip.h)}; }
   #duel .life .body > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  #duel .life .face { position: absolute; left: ${FX(FRAME.face.cx - FRAME.face.r * 1.05)}; top: ${FY(FRAME.face.cy - FRAME.face.r * 1.05)}; width: ${FX(FRAME.face.r * 2.1)}; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: #0b0716 url(people/portrait.webp) center / cover; }
+  #duel .life .face { position: absolute; left: ${FX(FRAME.face.cx - FRAME.face.r * 1.05)}; top: ${FY(FRAME.face.cy - FRAME.face.r * 1.05)}; width: ${FX(FRAME.face.r * 2.1)}; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: #0b0716 center / cover no-repeat; }
+  #duel .life.you .face { background-image: ${PORTRAIT_YOU}; }
+  #duel .life.foe .face { background-image: ${PORTRAIT_FOE}; }
   #duel .life .face::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(closest-side, rgba(10,6,20,0) 60%, rgba(10,6,20,.6)); box-shadow: inset 0 0 0 calc(var(--lw) * .0075) var(--side); }
   /* the life itself: under the frame, cut to its window (a little larger than it, to go under the frame's edge) */
   #duel .life .bar { position: absolute; left: ${FX(FRAME.window.x0)}; top: ${FY(FRAME.window.y0)}; width: ${FX(FRAME.window.x1 - FRAME.window.x0)}; height: ${FY(FRAME.window.y1 - FRAME.window.y0)}; -webkit-mask: url(ui/life-window.webp) center / 100% 100% no-repeat; mask: url(ui/life-window.webp) center / 100% 100% no-repeat; }
@@ -77,10 +84,9 @@ const CSS = `
   #duel .life .lost { background: linear-gradient(#ffb9a3, #f1382c 45%, #9c1016 85%, #5a070d); }
   #duel .life .left { background: linear-gradient(var(--hi) 0%, var(--core) 20%, var(--mid) 50%, var(--deep) 80%, var(--dark) 100%); overflow: hidden; }
   #duel .life .left > * { position: absolute; }
-  /* (energy going through it toward its end, slowly and faintly: it is felt more than seen; a hard light along its top; a darker foot) */
-  #duel .life .flow { top: 0; bottom: 0; left: 0; width: calc(var(--u) * 2000); background-image: var(--flow); background-size: calc(var(--u) * 512) 100%; background-repeat: repeat-x; mix-blend-mode: overlay; opacity: .34; animation: duel-flow 22s linear infinite; }
-  #duel .life .flow.b { background-image: var(--streak); mix-blend-mode: normal; opacity: .22; animation-duration: 13s; }
-  @keyframes duel-flow { from { background-position-x: 0; } to { background-position-x: calc(var(--u) * 512); } }
+  /* (energy texture across the bar; static compositing avoids per-frame DOM blend overhead over WebGL) */
+  #duel .life .flow { top: 0; bottom: 0; left: 0; width: calc(var(--u) * 2000); background-image: var(--flow); background-size: calc(var(--u) * 512) 100%; background-repeat: repeat-x; opacity: .22; }
+  #duel .life .flow.b { background-image: var(--streak); opacity: .16; }
   #duel .life .gloss { top: 12%; height: 22%; left: 0; right: 0; background: linear-gradient(rgba(255,255,255,.7), rgba(255,255,255,.08)); }
   #duel .life .foot { bottom: 0; height: 30%; left: 0; right: 0; background: linear-gradient(rgba(0,0,0,0), rgba(20,4,0,.45)); }
   #duel .life .edge { width: calc(var(--u) * 2.4); margin-left: calc(var(--u) * -2.4); background: #fff; box-shadow: 0 0 calc(var(--u) * 9) calc(var(--u) * 4) var(--hot), 0 0 calc(var(--u) * 3) calc(var(--u) * 1) #fff; }
@@ -102,7 +108,7 @@ const CSS = `
   #duel .life.low .left { animation: duel-beat .85s ease-in-out infinite; }
   #duel .life.low .hp { color: #ff9585; }
   #duel .round { position: absolute; top: calc(var(--u) * 8); left: 50%; width: calc(var(--u) * 74); margin-left: calc(var(--u) * -37); text-align: center; color: #f1d9a4; }
-  #duel .round svg { display: block; width: 100%; height: auto; filter: drop-shadow(0 calc(var(--u) * 2) calc(var(--u) * 5) rgba(6,4,16,.65)); }
+  #duel .round svg { display: block; width: 100%; height: auto; }
   #duel .round b { position: absolute; left: 0; right: 0; top: calc(var(--u) * 24); font-size: calc(var(--u) * 26); line-height: 1; font-weight: 700; letter-spacing: .04em; }
   #duel .round small { display: block; margin-top: calc(var(--u) * 3); font-size: calc(var(--u) * 10.5); letter-spacing: .26em; text-transform: uppercase; opacity: .85; }
   #duel .round em { display: block; margin-top: calc(var(--u) * 5); margin-left: -100%; margin-right: -100%; font-style: normal; font-size: calc(var(--u) * 12.5); letter-spacing: .2em; text-transform: uppercase; color: #fff3cf; white-space: nowrap; }
@@ -179,7 +185,7 @@ export function createDuelHud({ rules, camera }) {
     <img class="frame" src="ui/life-bar.webp" alt="" draggable="false">
     ${mine ? '<canvas class="sockets"></canvas>' : ''}
     <svg viewBox="0 0 ${FRAME.w} ${FRAME.h}"><defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8e0a0"/><stop offset=".45" stop-color="#c8963f"/><stop offset="1" stop-color="#7a5320"/></linearGradient></defs>
-      <g class="gems" transform="translate(${GEMS(SPELLS.length)} ${FRAME.border.foot + 50})">${[0, 1, 2].map((k) => jewel(148 - k * 60, 0, 25)).join('')}</g>
+      <g class="gems" transform="translate(${GEMS(SPELLS.length)} ${FRAME.border.foot + 50})">${Array.from({ length: rules.rounds }, (_, k) => jewel(148 - k * 60, 0, 25)).join('')}</g>
     </svg>
     ${mine ? '<div class="set over"></div>' : ''}
     </div><div class="name">${name}</div><div class="hp"></div></div>`;
@@ -187,7 +193,7 @@ export function createDuelHud({ rules, camera }) {
   const tick = (a) => `<path transform="rotate(${a} 48 48)" d="M48 36 L50 28 L48 21 L46 28 Z"/>`;
   hud.innerHTML = `<style>${CSS}</style>
   <div class="chill"></div><div class="struck"></div>
-  ${lifeOf('you', 'You')}${lifeOf('foe', 'Rival')}
+  ${lifeOf('you', '你 · You')}${lifeOf('foe', '对手 · Rival')}
   <div class="round"><svg viewBox="0 0 80 80"><defs><linearGradient id="duel-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff8dc"/><stop offset=".3" stop-color="#f3d58c"/><stop offset=".62" stop-color="#c99a45"/><stop offset="1" stop-color="#7d5a22"/></linearGradient></defs><circle cx="40" cy="40" r="35" fill="rgba(17,12,34,.86)"/><circle cx="40" cy="40" r="35" fill="none" stroke="url(#duel-gold)" stroke-width="2.6"/><circle cx="40" cy="40" r="30" fill="none" stroke="#fff3cf" stroke-width=".9" opacity=".75"/>${[0, 90, 180, 270].map((a) => `<path transform="rotate(${a} 40 40)" d="M40 1 l4 4 l-4 4 l-4 -4 Z" fill="url(#duel-gold)" stroke="#130d26" stroke-width=".7"/>`).join('')}</svg><b></b><small>Round</small><em></em></div>
   <div class="said"></div>
   <div class="aim"><svg viewBox="0 0 96 96">${[45, 135, 225, 315].map(tick).join('')}<circle cx="48" cy="48" r="20"/></svg><div class="dot"></div></div>
@@ -293,7 +299,7 @@ export function createDuelHud({ rules, camera }) {
     x2.putImageData(im, 0, 0);
     hud.style.setProperty('--streak', `url(${c.toDataURL()})`);
   }
-  const lives = Object.fromEntries(['you', 'foe'].map((who) => [who, { root: q(`.life.${who}`), left: q(`.${who} .left`), lost: q(`.${who} .lost`), shine: q(`.${who} .shine`), edge: q(`.${who} .edge`), hp: q(`.${who} .hp`), gems: [...hud.querySelectorAll(`.${who} .gem`)], anchor: q(`.${who} .frame`), was: rules.health, shown: rules.health, hold: 0, flash: 0, said: -1, won: -1 }]));
+  const lives = Object.fromEntries(['you', 'foe'].map((who) => [who, { root: q(`.life.${who}`), left: q(`.${who} .left`), lost: q(`.${who} .lost`), shine: q(`.${who} .shine`), edge: q(`.${who} .edge`), hp: q(`.${who} .hp`), gems: [...hud.querySelectorAll(`.${who} .gem`)], anchor: q(`.${who} .frame`), was: rules.health, shown: rules.health, hold: 0, flash: 0, said: -1, won: -1, wLeft: '', wLost: '', opShine: '', opEdge: '' }]));
   function life(who, hp, won, dt) {
     const L = lives[who];
     if (hp < L.was - 1e-3) { L.hold = 0.42; L.flash = 1; } else if (hp > L.was) { L.shown = hp; L.hold = 0; }
@@ -304,20 +310,30 @@ export function createDuelHud({ rules, camera }) {
     L.flash = Math.max(0, L.flash - dt * 5);
     const W0 = FRAME.window, L0 = FRAME.life, from = 100 * (L0.x0 - W0.x0) / (W0.x1 - W0.x0), span = 100 * (L0.x1 - L0.x0) / (W0.x1 - W0.x0);
     const long = (v) => `${(from + span * clamp(v / rules.health, 0, 1)).toFixed(2)}%`;
-    L.left.style.width = long(hp); L.lost.style.width = long(L.shown); L.shine.style.width = long(L.shown);
-    L.shine.style.opacity = (0.95 * L.flash).toFixed(3);
-    // (a bright line with a glow at the end of what is left)
-    L.edge.style.left = long(hp); L.edge.style.opacity = hp > 0.5 && hp < rules.health - 0.5 ? 1 : 0;
+    const wLeft = long(hp), wLost = long(L.shown), opShine = (0.95 * L.flash).toFixed(3), opEdge = hp > 0.5 && hp < rules.health - 0.5 ? '1' : '0';
+    if (wLeft !== L.wLeft) { L.wLeft = wLeft; L.left.style.width = wLeft; L.edge.style.left = wLeft; }
+    if (wLost !== L.wLost) { L.wLost = wLost; L.lost.style.width = wLost; L.shine.style.width = wLost; }
+    if (opShine !== L.opShine) { L.opShine = opShine; L.shine.style.opacity = opShine; }
+    if (opEdge !== L.opEdge) { L.opEdge = opEdge; L.edge.style.opacity = opEdge; }
     const n = Math.max(0, Math.ceil(hp - 1e-6));
     if (n !== L.said) { L.said = n; L.hp.textContent = n; L.root.classList.toggle('low', n > 0 && n <= rules.health * 0.25); }
     if (won !== L.won) { L.won = won; L.gems.forEach((g, k) => g.classList.toggle('won', k < won)); }
   }
 
   // --- the mark round the middle of the view ---
-  const mark = { t: 9, lasts: 0.25, power: 0, kind: 'fire', held: 0, now: 0 };
+  const mark = { t: 9, lasts: 0.25, power: 0, kind: 'fire', held: 0, now: 0, wasHidden: true };
   function drawMark(dt, biting) {
     mark.t += dt; mark.now += dt;
     mark.held += ((biting ? 1 : 0) - mark.held) * Math.min(1, dt * 12);
+    if (mark.t >= mark.lasts && !biting && mark.held < 0.002) {
+      if (!mark.wasHidden) {
+        mark.wasHidden = true;
+        el.mark.style.opacity = '0';
+        el.markRing.style.opacity = '0';
+      }
+      return;
+    }
+    mark.wasHidden = false;
     const p = mark.t / mark.lasts, on = p < 1 ? 1 - p ** 2.2 : 0, slain = mark.kind === 'slain';
     // (it lands wide and closes to its place; a heavier hit lands wider and bigger)
     const size = p < 1 ? (0.86 + 0.5 * mark.power) * (1 + (0.55 + 0.4 * mark.power) * (1 - out3(Math.min(1, p * 3.2)))) : 0.7;
@@ -329,7 +345,7 @@ export function createDuelHud({ rules, camera }) {
     // (the winning hit, and a heavy one, throw a ring out as well)
     const ringOn = p < 1 && (slain || mark.power > 0.6);
     el.markRing.style.opacity = ringOn ? (0.9 * (1 - p)).toFixed(3) : 0;
-    el.markRing.setAttribute('r', (16 + (slain ? 26 : 14) * out3(Math.min(1, p))).toFixed(1));
+    if (ringOn) el.markRing.setAttribute('r', (16 + (slain ? 26 : 14) * out3(Math.min(1, p))).toFixed(1));
   }
 
   // --- the numbers ---
@@ -401,6 +417,7 @@ export function createDuelHud({ rules, camera }) {
     }
   }
 
+  let lastName = '', lastRound = '', lastSaid = '', lastSaidOn = false, lastHurtOp = '', lastChillOp = '';
   return {
     el: hud, pool, mark, lives,
     get device() { return device; }, set device(v) { device = v || 'keys'; },
@@ -416,14 +433,19 @@ export function createDuelHud({ rules, camera }) {
     word,
     update(dt, { you, foe, game, mind, biting }) {
       life('you', you.hp, game.won.you, dt); life('foe', foe.hp, game.won.foe, dt);
-      el.name.textContent = game.rival ?? (mind.asleep ? 'Rival · still (T)' : mind.calm ? 'Rival · calm (T)' : 'Rival');
-      el.round.textContent = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][game.round - 1] ?? game.round;
-      // (which rules are being tried, and what the left button does by them)
+      const nameStr = game.rival ?? (mind.asleep ? '对手 · 静止 (T)' : mind.calm ? '对手 · 和平 (T)' : `对手 · ${game.botLabel ?? '普通'}`);
+      if (nameStr !== lastName) { lastName = nameStr; el.name.textContent = nameStr; }
+      const roundStr = String(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][game.round - 1] ?? game.round);
+      if (roundStr !== lastRound) { lastRound = roundStr; el.round.textContent = roundStr; }
       if (el.rules.textContent !== game.rules) el.rules.textContent = game.rules;
-      const said = game.phase === 'ready' ? `Round ${game.round}` : game.phase === 'over' ? (foe.dead ? 'Round won' : 'Round lost') : game.phase === 'done' ? (game.won.you > game.won.foe ? 'You win' : 'You lose') : '';
-      if (said) el.said.textContent = said;
-      el.said.classList.toggle('on', Boolean(said));
-      el.struck.style.opacity = game.hurt * 0.8; el.chill.style.opacity = you.chilled > 0 ? 0.7 : 0;
+      const said = game.phase === 'ready' ? `第 ${game.round} 局 · Round ${game.round}` : game.phase === 'over' ? (foe.dead ? '本局获胜 · Round Won' : '本局落败 · Round Lost') : game.phase === 'done' ? (game.won.you > game.won.foe ? '对决胜利 · Victory' : '对决败北 · Defeat') : '';
+      if (said && said !== lastSaid) { lastSaid = said; el.said.textContent = said; }
+      const saidOn = Boolean(said);
+      if (saidOn !== lastSaidOn) { lastSaidOn = saidOn; el.said.classList.toggle('on', saidOn); }
+      const hurtOp = (game.hurt * 0.8).toFixed(3);
+      if (hurtOp !== lastHurtOp) { lastHurtOp = hurtOp; el.struck.style.opacity = hurtOp; }
+      const chillOp = you.chilled > 0 ? '0.7' : '0';
+      if (chillOp !== lastChillOp) { lastChillOp = chillOp; el.chill.style.opacity = chillOp; }
       drawSpells(dt, you);
       drawMark(dt, biting);
       drawNumbers(dt);

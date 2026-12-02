@@ -29,7 +29,7 @@ const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, ramp = THREE.M
 const R = Math.random, rnd = (a = 1) => (R() - 0.5) * 2 * a;
 
 export const RULES = {
-  health: 100, rounds: 3,
+  health: 100, rounds: 2,
   body: { r: 0.42, low: 0.25, high: 1.6 },
   // fire: held `free` seconds for nothing, then `full` more to be as big as it gets; small to big, how fast it flies,
   // how wide it bursts and what it takes at the middle of that (at the edge, `edge` of it; of whoever threw it, `self`)
@@ -73,6 +73,22 @@ export const SETS = {
 };
 const GUST = { you: [0.75, 0.95, 1], foe: [1, 0.7, 0.95] }, FIRE = { you: [1, 1, 1], foe: [1.0, 0.5, 0.95] }, GLOW = { you: '#ff8a2c', foe: '#ff5cc8' }, WARD = { you: '#7fd8ff', foe: '#ff9ae0' }, SPARK = { you: [0.62, 0.78, 1], foe: [1, 0.6, 0.95] }, CHARGED = { you: '#9fc6ff', foe: '#ff9aea' };
 
+export const BOT_TIER_ORDER = ['easy', 'normal', 'hard'];
+export const BOT_TIERS = {
+  easy: { id: 'easy', label: '简单 Easy', shortLabel: '简单', skill: 0.2, dashRate: 0.25, wardRate: 0.22, wallRate: 0.35, comboChance: 0.15, aimJitter: 1.45, moveSpeed: 3.5 },
+  normal: { id: 'normal', label: '普通 Normal', shortLabel: '普通', skill: 0.55, dashRate: 0.52, wardRate: 0.45, wallRate: 0.72, comboChance: 0.5, aimJitter: 0.9, moveSpeed: 4.2 },
+  hard: { id: 'hard', label: '困难 Hard', shortLabel: '困难', skill: 0.9, dashRate: 0.8, wardRate: 0.78, wallRate: 1.15, comboChance: 0.88, aimJitter: 0.36, moveSpeed: 4.75 },
+};
+
+export function resolveBotTier(v) {
+  if (typeof v === 'string' && BOT_TIERS[v]) return BOT_TIERS[v];
+  const n = Number(v);
+  if (!Number.isFinite(n)) return BOT_TIERS.normal;
+  if (n < 0.35) return BOT_TIERS.easy;
+  if (n < 0.72) return BOT_TIERS.normal;
+  return BOT_TIERS.hard;
+}
+
 // (how near two stretches come to each other)
 const d1 = V(), d2 = V(), rr = V(), c1 = V(), c2 = V();
 function near(p1, q1, p2, q2) {
@@ -84,7 +100,9 @@ function near(p1, q1, p2, q2) {
   return c1.copy(p1).addScaledVector(d1, u).distanceTo(c2.copy(p2).addScaledVector(d2, v));
 }
 
-export function createDuel({ world, air, fx, scene, camera, walker, staff, me, other, sound, dom, view, skill = 0.5, calm = false, asleep = false, dev = false, set: set0 = 'duel' }) {
+export function createDuel({ world, air, fx, scene, camera, walker, staff, me, other, sound, dom, view, skill = 0.55, difficulty = null, onMatchEnd = null, calm = false, asleep = false, dev = false, set: set0 = 'duel' }) {
+  let tier = resolveBotTier(difficulty ?? skill);
+  let matchNotified = false;
   const U = air.uniforms, Rl = structuredClone(RULES);
   const s0 = world.start, fwd = [Math.sin(s0.yaw), Math.cos(s0.yaw)];
   const spots = [{ x: s0.x + fwd[0] * 2, z: s0.z + fwd[1] * 2, yaw: s0.yaw }, { x: s0.x + fwd[0] * 20, z: s0.z + fwd[1] * 20, yaw: s0.yaw + Math.PI }];
@@ -101,7 +119,7 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
   const you = wizardOf('you', me), foe = wizardOf('foe', other), both = [you, foe];
   you.against = foe; foe.against = you;
   const bolts = [];
-  const game = { phase: 'ready', t: 0, round: 1, won: { you: 0, foe: 0 }, said: '', shake: 0, white: 0, hurt: 0, hitMark: 0, heard: [], rival: null, set: 'now', rules: SETS.now.name };
+  const game = { phase: 'ready', t: 0, round: 1, won: { you: 0, foe: 0 }, said: '', shake: 0, white: 0, hurt: 0, hitMark: 0, heard: [], rival: null, set: 'now', rules: SETS.now.name, botTier: tier.id, botLabel: tier.shortLabel };
   // (the other player, when there is one: how to tell them things, the room's clock, and what they last said of themselves)
   let net = null, clock = 0, boltN = 0, stateN = 0, bitUntil = 0, frostOwed = 0, frostSaid = 0, stateSaid = 0;
   // (what tells you a spell has landed; kept, too, for whoever checks it without ears)
@@ -171,7 +189,7 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
   function hem() {
     edge.visible = Boolean(Rl.arena.shown);
     if (!edge.visible) return;
-    const N = 160, r = Rl.arena.r, pos = [], uv = [], index = [];
+    const N = 72, r = Rl.arena.r, pos = [], uv = [], index = [];
     for (let i = 0; i <= N; i++) {
       const a = (i / N) * 6.2832, x = middle.x + Math.cos(a) * r, z = middle.z + Math.sin(a) * r, y = Math.max(world.ground(x, z), world.water) - 0.15;
       pos.push(x, y, z, x, y + 2.8, z); uv.push(i / N, 0, i / N, 1);
@@ -486,10 +504,10 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
 
   // --- the other wizard's mind ---
   const mind = { asleep, calm, met: null, metFor: 0, side: 1, sideFor: 0, holdFor: -1, wall: 5 + 5 * R(), frost: 3 + 3 * R(), frostFor: 0, bolt: 1.4, blast: 5 + 3 * R(), wardFor: 0, plans: new Map() };
-  // (the less skilled he is, the longer he leaves between his greater spells)
-  const to = V(), lead = V(), cut = V(), slack = lerp(1.9, 1, skill);
+  const to = V(), lead = V(), cut = V();
   function think(dt) {
     const w = foe, o = you, want = w.wants;
+    const sk = tier.skill, slack = lerp(2.1, 0.8, sk);
     want.up = false;
     // (asleep: for trying your own spells on him as he stands)
     if (game.phase !== 'fight' || w.dead || mind.asleep) { want.ward = want.blast = want.bolt = want.frost = want.wall = false; mind.holdFor = -1; return [0, 0]; }
@@ -508,11 +526,15 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
     // (out of your circle, by the shortest way; and at once, if he has seen it in time)
     if (o.gather >= 0) {
       const cx = w.feet.x - o.circle.x, cz = w.feet.z - o.circle.z, cd = Math.hypot(cx, cz) || 1;
-      if (cd < Rl.blast.radius + 1) { gx = cx / cd; gz = cz / cd; if (!calm && o.gather > lerp(0.75, 0.3, skill) && w.dashes > 0) { want.dash = true; want.way = [gx, gz]; want.up = cd < Rl.blast.radius - 2.2 && R() < 0.6; } }
+      if (cd < Rl.blast.radius + 1) { gx = cx / cd; gz = cz / cd; if (!calm && o.gather > lerp(0.75, 0.3, sk) && w.dashes > 0) { want.dash = true; want.way = [gx, gz]; want.up = cd < Rl.blast.radius - 2.2 && R() < 0.6; } }
     }
     // (and out of your frost)
     if (o.frost >= 0) { const cx = w.feet.x - o.cold.x, cz = w.feet.z - o.cold.z, cd = Math.hypot(cx, cz) || 1; if (cd < Rl.frost.wide + 1) { gx = cx / cd; gz = cz / cd; } }
     if (calm) return [gx, gz];
+    // interrupt player gathering Explosion with a quick Lightning tap when clear
+    if (o.gather >= 0.12 && !shut && Rl.spark.on && w.wait.bolt <= 0 && w.ward < 0 && w.gather < 0 && w.frost < 0 && mind.holdFor < 0 && R() < tier.comboChance * dt * 6) {
+      mind.holdFor = 0.04;
+    }
     // what is flying at him: once for each, he makes up his mind what to do about it
     for (const b of bolts) {
       if (b.by === w) continue;
@@ -521,10 +543,10 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
       if (along < 0 || along > 0.5) continue;
       const miss = to.addScaledVector(b.v, -along).length();
       if (miss > 0.6 + lerp(Rl.fire.wide[0], Rl.fire.wide[1], b.big) * 0.8) continue;
-      if (!mind.plans.has(b)) { const r = R(); mind.plans.set(b, r < 0.5 * skill ? 'dash' : r < 0.5 * skill + 0.42 * skill ? 'ward' : 'take'); }
+      if (!mind.plans.has(b)) { const r = R(); mind.plans.set(b, r < tier.dashRate ? 'dash' : r < tier.dashRate + tier.wardRate * (1 - tier.dashRate) ? 'ward' : 'take'); }
       const plan = mind.plans.get(b);
       if (plan === 'dash' && along < 0.3 && w.dashes > 0 && w.gather < 0) { want.dash = true; want.way = [-tz * mind.side, tx * mind.side]; }
-      else if (plan === 'ward' && along < 0.12 + 0.16 * (1 - skill) && w.wait.ward <= 0 && w.gather < 0) mind.wardFor = 0.35;
+      else if (plan === 'ward' && along < (tier.id === 'hard' ? 0.17 : 0.12 + 0.16 * (1 - sk)) && w.wait.ward <= 0 && w.gather < 0) mind.wardFor = 0.35;
     }
     for (const b of mind.plans.keys()) if (!bolts.includes(b)) mind.plans.delete(b);
     mind.wardFor -= dt; want.ward = mind.wardFor > 0;
@@ -532,28 +554,34 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
     // (held a while first, now and then, to make it bigger; let go when he has held it as long as he meant to)
     mind.bolt -= dt;
     // (a wall of his own, now and then: sooner when he sees you with fire grown in your hand)
-    mind.wall -= dt * (o.hold > Rl.fire.free + 0.3 ? 6 : 1);
+    mind.wall -= dt * (o.hold > Rl.fire.free + 0.3 ? 6 : 1) * tier.wallRate;
     if (mind.wall <= 0 && w.wait.wall <= 0 && !shut && w.hold < 0 && w.gather < 0 && w.frost < 0 && w.ward < 0 && d > 6) { want.on.set(w.feet.x + tx * 3.4, 0, w.feet.z + tz * 3.4); want.wall = true; mind.wall = (8 + 7 * R()) * slack; }
-    if (mind.holdFor < 0 && mind.bolt <= 0 && !shut && w.wait.bolt <= 0 && w.ward < 0 && w.gather < 0 && w.frost < 0) mind.holdFor = R() < 0.35 + 0.2 * skill ? Rl.fire.free + R() * Rl.fire.full : 0.05;
+    if (mind.holdFor < 0 && mind.bolt <= 0 && !shut && w.wait.bolt <= 0 && w.ward < 0 && w.gather < 0 && w.frost < 0) mind.holdFor = R() < 0.35 + 0.2 * sk ? Rl.fire.free + R() * Rl.fire.full : 0.05;
     if (mind.holdFor >= 0) {
-      const big = bigness(Math.max(0, w.hold)), flight = d / lerp(Rl.fire.speed[0], Rl.fire.speed[1], big), off = (1.5 - 1.0 * skill) * d / 12;
-      lead.copy(o.feet).addScaledVector(o.vel, flight * (0.45 + 0.55 * skill));
+      const big = bigness(Math.max(0, w.hold)), flight = d / lerp(Rl.fire.speed[0], Rl.fire.speed[1], big), off = (1.35 - 0.85 * sk) * tier.aimJitter * d / 12;
+      lead.copy(o.feet).addScaledVector(o.vel, flight * (0.45 + 0.55 * sk));
       want.at.set(lead.x + rnd(off), world.ground(lead.x, lead.z) + 0.1, lead.z + rnd(off));
       // (lightning is there at once: he aims it at you as you are, as well as he can)
       if (Rl.spark.on && mind.holdFor < Rl.fire.free) want.at.set(o.chest.x + rnd(off * 0.6), o.chest.y + rnd(off * 0.4), o.chest.z + rnd(off * 0.6));
       // (with a wall come between, he holds what he has until he is round it)
       want.bolt = w.hold < mind.holdFor || shut && w.hold >= Rl.fire.free;
-      if (!want.bolt || w.hold < 0 && w.wait.bolt > 0) { mind.holdFor = -1; mind.bolt = lerp(2.8, 1.0, skill) * (0.7 + 0.6 * R()); }
+      if (!want.bolt || w.hold < 0 && w.wait.bolt > 0) { mind.holdFor = -1; mind.bolt = lerp(2.8, 1.0, sk) * (0.7 + 0.6 * R()); }
     } else want.bolt = false;
+    // Frost -> Explosion pressure combo on higher tiers
+    if (o.chilled > 0.25 && !want.wall && w.wait.blast <= 0 && w.gather < 0 && w.ward < 0 && d < 24 && R() < tier.comboChance * dt * 2.5) {
+      want.on.set(o.feet.x + o.vel.x * 0.5 * sk, 0, o.feet.z + o.vel.z * 0.5 * sk);
+      want.blast = true;
+      mind.blast = (7 + 5 * R()) * slack;
+    }
     // and now and then an explosion, where he thinks you are going
     mind.blast -= dt;
     if (w.gather < 0) want.blast = false;
     if (mind.blast <= 0 && !want.wall && w.wait.blast <= 0 && w.gather < 0 && w.ward < 0 && w.frost < 0 && d < 26) {
-      want.on.set(o.feet.x + o.vel.x * 0.6 * skill, 0, o.feet.z + o.vel.z * 0.6 * skill); want.blast = true; mind.blast = (7 + 5 * R()) * slack;
+      want.on.set(o.feet.x + o.vel.x * 0.6 * sk, 0, o.feet.z + o.vel.z * 0.6 * sk); want.blast = true; mind.blast = (7 + 5 * R()) * slack;
     }
     // frost, when you are near enough: poured at where you are going, for a while
     mind.frost -= dt;
-    if (w.frost >= 0) { want.on.set(o.feet.x + o.vel.x * 0.3 * skill, 0, o.feet.z + o.vel.z * 0.3 * skill); want.frost = w.frost < mind.frostFor; }
+    if (w.frost >= 0) { want.on.set(o.feet.x + o.vel.x * 0.3 * sk, 0, o.feet.z + o.vel.z * 0.3 * sk); want.frost = w.frost < mind.frostFor; }
     else {
       want.frost = false;
       if (mind.frost <= 0 && w.wait.frost <= 0 && d < Rl.frost.reach - 1.5 && w.gather < 0 && w.hold < 0 && w.ward < 0 && mind.holdFor < 0) { want.on.set(o.feet.x, 0, o.feet.z); want.frost = true; mind.frostFor = 0.9 + 1.2 * R(); mind.frost = (5 + 5 * R()) * slack; }
@@ -570,7 +598,7 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
   const gust = (w) => (w.dashFar / Rl.dash.takes) * 3 * (w.dash / Rl.dash.takes) ** 2;
   function moveFoe(dt, go) {
     const w = foe, l = Math.hypot(go[0], go[1]) || 1, slow = paceOf(w);
-    const top = (game.phase === 'fight' && !w.dead ? 4.2 : 0) * slow, k = 1 - Math.exp(-dt * 11);
+    const top = (game.phase === 'fight' && !w.dead ? tier.moveSpeed : 0) * slow, k = 1 - Math.exp(-dt * 11);
     w.vel.x += (go[0] / l * top - w.vel.x) * k; w.vel.z += (go[1] / l * top - w.vel.z) * k;
     w.feet.x += w.vel.x * dt; w.feet.z += w.vel.z * dt;
     if (w.dash > 0) { const sp = gust(w); w.feet.x += w.dashWay[0] * sp * dt; w.feet.z += w.dashWay[1] * sp * dt; w.lift += w.dashUp * sp * dt; w.vy = 0; }
@@ -593,11 +621,11 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
   if (dom) {
     dom.addEventListener('mousedown', (e) => { if (document.pointerLockElement !== dom) return; if (e.button === 0) { held.bolt = true; held.tap = true; } if (e.button === 2) held.ward = true; if (e.button === 1) { held.blast = true; e.preventDefault(); } });
     // (the wheel, pressed, gathers an explosion as Q does: for a hand that would sooner stay on the keys that move it)
-    addEventListener('mouseup', (e) => { if (e.button === 0) held.bolt = false; if (e.button === 2) held.ward = false; if (e.button === 1) held.blast = false; });
+    addEventListener('mouseup', (e) => { if (e.button === 0) held.bolt = false; if (e.button === 2) held.ward = false; });
     dom.addEventListener('auxclick', (e) => e.preventDefault());
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('keydown', (e) => { if (e.repeat || game.deaf) return; if (e.code === 'KeyQ') held.blast = true; if (e.code === 'KeyF') held.wall = true; if (e.code === 'KeyE') held.frost = true; if (e.code === 'KeyT' && dev && !net) { if (mind.asleep) mind.asleep = false; else if (mind.calm) { mind.calm = false; mind.asleep = true; } else mind.calm = true; } if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') you.wants.dash = true; });
-    addEventListener('keyup', (e) => { if (e.code === 'KeyQ') held.blast = false; if (e.code === 'KeyE') held.frost = false; });
+    addEventListener('keyup', (e) => { if (e.code === 'KeyE') held.frost = false; });
     addEventListener('blur', () => { held.bolt = held.ward = held.blast = held.frost = false; });
   }
   let moved = [0, 0], upHeld = false, stepsSeen = 0, pad = null;
@@ -737,16 +765,18 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
     again(set, at = null) {
       use(set);
       if (net) { net.fightAt = at ?? net.now() + 3000; net.overAt = 0; net.last = null; net.blown = false; frostOwed = 0; }
-      game.won.you = game.won.foe = 0; game.round = 1; game.phase = 'ready'; game.t = 0;
+      game.won.you = game.won.foe = 0; game.round = 1; game.phase = 'ready'; game.t = 0; matchNotified = false;
       stand();
     },
     sets: SETS, use,
     get set() { return game.set; },
+    get difficulty() { return tier; },
+    setDifficulty(id) { tier = resolveBotTier(id); game.botTier = tier.id; game.botLabel = tier.shortLabel; },
     /** The other player has gone: the other wizard is his own again. */
     offline() {
       if (!net) return;
       net = null; foe.remote = false; game.rival = null;
-      game.won.you = game.won.foe = 0; game.round = 1; game.phase = 'ready'; game.t = 0;
+      game.won.you = game.won.foe = 0; game.round = 1; game.phase = 'ready'; game.t = 0; matchNotified = false;
       stand();
     },
     told, walls,
@@ -794,8 +824,14 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
       } else
       if (game.phase === 'ready' && game.t > 1.4) { game.phase = 'fight'; game.t = 0; }
       else if (game.phase === 'over' && game.t > 2.8) {
-        if (Math.max(game.won.you, game.won.foe) >= Rl.rounds) { game.phase = 'done'; game.t = 0; } else { game.round++; game.phase = 'ready'; game.t = 0; stand(); }
-      } else if (game.phase === 'done' && game.t > 4) { game.won.you = game.won.foe = 0; game.round = 1; game.phase = 'ready'; game.t = 0; stand(); }
+        if (Math.max(game.won.you, game.won.foe) >= Rl.rounds) {
+          game.phase = 'done'; game.t = 0;
+          if (!matchNotified) {
+            matchNotified = true;
+            onMatchEnd?.({ winner: game.won.you > game.won.foe ? 'you' : 'foe', won: { ...game.won }, tier });
+          }
+        } else { game.round++; game.phase = 'ready'; game.t = 0; stand(); }
+      } else if (game.phase === 'done' && !onMatchEnd && game.t > 4) { game.won.you = game.won.foe = 0; game.round = 1; game.phase = 'ready'; game.t = 0; matchNotified = false; stand(); }
 
       // you: where the walker has put you; your dash is added to it
       if (you.dash > 0) { const sp = gust(you); walker.feet.x += you.dashWay[0] * sp * dt; walker.feet.z += you.dashWay[1] * sp * dt; walker.feet.y += you.dashUp * sp * dt; walker.hang = true; if (you.dashUp > 0) walker.grounded = false; }
