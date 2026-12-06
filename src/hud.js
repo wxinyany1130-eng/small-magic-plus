@@ -65,8 +65,8 @@ const KEY_CAPS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
 const el = (tag, at, to) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); to?.appendChild(e); return e; };
 
 /** Fills `box` with the spells. Gives back `select(i)` and `charge(v)` (how far the spell in hand is gathered, 0 to 1). */
-export function spellBar(box, spells, art = 'ui/') {
-  if (!box) return { select() {}, charge() {}, updateSkills() {} };
+export function spellBar(box, spells, art = 'ui/', onPick = null) {
+  if (!box) return { select() {}, charge() {}, updateSkills() {}, setAllowed() {} };
   box.innerHTML = '';
   const row = document.createElement('div'); row.className = 'row'; box.appendChild(row);
   const name = document.createElement('div'); name.className = 'name'; box.appendChild(name);
@@ -75,6 +75,14 @@ export function spellBar(box, spells, art = 'ui/') {
     const it = document.createElement('div');
     it.className = 'spell'; it.style.setProperty('--c', s.colour);
     it.dataset.key = s.key; it.dataset.name = s.label ?? s.name ?? '';
+    it.dataset.index = String(i);
+    if (onPick) {
+      it.addEventListener('pointerdown', (e) => {
+        if (e.button && e.button !== 0) return;
+        e.stopPropagation();
+        onPick(i);
+      });
+    }
     const svg = el('svg', { viewBox: '-20 -20 40 40' }, null);
     el('circle', { r: 18.6, class: 'disc' }, svg);
     el('circle', { r: 18.6, class: 'rim' }, svg);
@@ -85,13 +93,15 @@ export function spellBar(box, spells, art = 'ui/') {
     const g = el('g', { class: 'emblem', transform: 'scale(1.02)' }, svg);
     for (const p of EMBLEMS[s.key] ?? []) el('path', { d: p.d, class: p.fill ? 'full' : p.dark ? 'dark' : p.thin ? 'thin' : '' }, g);
     it.appendChild(svg);
-    // The painted medallion, over what is drawn here. If its picture is not there, the drawn one stands in for it.
-    const img = document.createElement('img');
-    img.alt = ''; img.draggable = false; img.decoding = 'async';
-    img.addEventListener('load', () => it.classList.add('painted'));
-    img.addEventListener('error', () => img.remove());
-    img.src = `${art}${i + 1}.webp`;
-    it.appendChild(img);
+    // The painted medallion, over what is drawn here (only for spells that ship an image; others use the vector emblem without 404s).
+    if (s.art) {
+      const img = document.createElement('img');
+      img.alt = ''; img.draggable = false; img.decoding = 'async';
+      img.addEventListener('load', () => it.classList.add('painted'));
+      img.addEventListener('error', () => img.remove());
+      img.src = `${art}${s.art}.webp`;
+      it.appendChild(img);
+    }
     const cdEl = document.createElement('div'); cdEl.className = 'cd'; cdEl.hidden = true;
     const cdTextEl = document.createElement('span'); cdTextEl.className = 'cd-t'; cdEl.appendChild(cdTextEl);
     it.appendChild(cdEl);

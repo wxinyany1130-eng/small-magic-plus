@@ -15,6 +15,8 @@ put('LICENSE', 'LICENSE.txt');
 const audio = path.join(dist, 'audio');
 fs.mkdirSync(audio, { recursive: true });
 fs.writeFileSync(path.join(audio, 'manifest.json'), `${JSON.stringify(fs.readdirSync(audio).filter((f) => f.endsWith('.ogg')).map((f) => f.slice(0, -4)).sort())}\n`);
+// Prevent GitHub Pages from ignoring files or applying Jekyll processing
+fs.writeFileSync(path.join(dist, '.nojekyll'), '');
 put('LICENCE-NOTES.md', 'LICENCE-NOTES.md');
 // the destruction engine's own licence and the notices of what it is built on
 put('vendor/three-avbd/LICENSE', 'LICENSE-three-avbd.txt');

@@ -246,6 +246,7 @@ export function createSkills({ onLevelUp, onCombo } = {}) {
       maxCooldowns,
       mastery: Object.fromEntries(SPELL_CODEX.map((s) => [s.key, { ...mastery[s.key] }])),
       discoveredCombos: [...discoveredCombos],
+      stats: { ...stats, comboCounts: { ...stats.comboCounts } },
     };
   }
 

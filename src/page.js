@@ -10,11 +10,17 @@ const QUAD = /* glsl */ `out vec2 vUv; void main() { vUv = uv; gl_Position = vec
 
 export function createPage(renderer) {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-  let curSamples = 4, curMipmaps = true;
+  const gl = renderer.getContext();
+  const isWebGL2 = Boolean(renderer.capabilities?.isWebGL2);
+  const canHalfFloat = isWebGL2 && Boolean(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+  const maxSamples = isWebGL2 ? Number(gl.getParameter(gl.MAX_SAMPLES) || 0) : 0;
+  const rtType = canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
+  let curSamples = Math.min(4, maxSamples), curMipmaps = true;
   const makeTarget = (samples, mipmaps) => {
+    const safeSamples = Math.min(samples, maxSamples);
     const t = new THREE.WebGLRenderTarget(size.x, size.y, {
-      samples,
-      type: THREE.HalfFloatType,
+      samples: safeSamples,
+      type: rtType,
       depthBuffer: true,
       generateMipmaps: mipmaps,
       minFilter: mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter,
@@ -412,13 +418,14 @@ export function createPage(renderer) {
       print.uniforms.uSize.value.copy(size);
     },
     setQuality({ samples = 4, mipmaps = true, postQuality = 2 } = {}) {
+      const safeSamples = Math.min(samples, maxSamples);
       print.uniforms.uPostQ.value = postQuality;
-      if (samples === curSamples && mipmaps === curMipmaps) return;
-      curSamples = samples;
+      if (safeSamples === curSamples && mipmaps === curMipmaps) return;
+      curSamples = safeSamples;
       curMipmaps = mipmaps;
       renderer.getDrawingBufferSize(size);
       const old = scene;
-      scene = makeTarget(samples, mipmaps);
+      scene = makeTarget(safeSamples, mipmaps);
       print.uniforms.tDrawn.value = scene.texture;
       print.uniforms.tDepth.value = scene.depthTexture;
       print.uniforms.uSize.value.copy(size);
@@ -431,12 +438,17 @@ export function createPage(renderer) {
      * is built differently from the same thing drawn straight to the screen.
      */
     async compile(world, camera, hand) {
-      renderer.setRenderTarget(scene);
-      const waits = [renderer.compileAsync(world, camera)];
-      if (hand) waits.push(renderer.compileAsync(hand.scene, hand.camera));
-      renderer.setRenderTarget(null);
-      waits.push(renderer.compileAsync(stage, flat));
-      await Promise.all(waits);
+      try {
+        renderer.setRenderTarget(scene);
+        const waits = [renderer.compileAsync(world, camera)];
+        if (hand) waits.push(renderer.compileAsync(hand.scene, hand.camera));
+        renderer.setRenderTarget(null);
+        waits.push(renderer.compileAsync(stage, flat));
+        await Promise.all(waits);
+      } catch (e) {
+        renderer.setRenderTarget(null);
+        console.warn('shader compileAsync fallback:', e);
+      }
     },
     /** world, camera: what is seen. hand: { scene, camera }, drawn over it. sun: the way to the sun. */
     render(world, camera, hand, sun) {

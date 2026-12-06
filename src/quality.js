@@ -113,14 +113,15 @@ export function createQuality({ renderer, post, world, fx, ruin, fitView, onAuto
     }
   }
 
-  function setMode(nextMode) {
+  function setMode(nextMode, { initialTier } = {}) {
     const normalized = QUALITY_MODES.includes(nextMode) ? nextMode : 'auto';
     mode = normalized;
     warm = 0;
     sampleFrames = 0;
     sampleSec = 0;
     cooldown = 0;
-    const targetTier = normalized === 'auto' ? 'high' : normalized;
+    const fallbackTier = initialTier && QUALITY_PRESETS[initialTier] ? initialTier : 'high';
+    const targetTier = normalized === 'auto' ? fallbackTier : normalized;
     applyTier(targetTier);
   }
 

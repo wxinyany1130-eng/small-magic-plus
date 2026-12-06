@@ -35,17 +35,19 @@ function lookOf(p) {
   return [4, { crate: '#b98a52', barrel: '#75502f', door: '#5f4128', shutter: '#3f6f60', floor: '#9c774a', cladding: '#8a6844' }[r] ?? '#8a6844'];
 }
 
+const withTimeout = (promise, ms = 2500) => Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
+
 export async function createRuin({ air, meadow, scene, fx, say, turn }) {
   const gpu = navigator.gpu;
-  if (!gpu) return null;
-  const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null);
-  if (!adapter) return null;
+  if (!gpu?.requestAdapter) return null;
+  const adapter = await withTimeout(gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null), 2500);
+  if (!adapter?.requestDevice) return null;
   const most = 1 << 30;
-  const device = await adapter.requestDevice({ requiredLimits: {
+  const device = await withTimeout(adapter.requestDevice({ requiredLimits: {
     maxStorageBufferBindingSize: Math.min(most, adapter.limits.maxStorageBufferBindingSize),
     maxBufferSize: Math.min(most, adapter.limits.maxBufferSize),
     maxStorageBuffersPerShaderStage: Math.min(10, adapter.limits.maxStorageBuffersPerShaderStage),
-  } }).catch(() => null);
+  } }).catch(() => null), 2500);
   if (!device) return null;
 
   // the physics' measures: x as the meadow's, y the meadow's z the other way about, z up; the same origin

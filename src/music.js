@@ -13,9 +13,13 @@ export const PIECES = [
 export function createMusic({ base = 'music/' } = {}) {
   const a = new Audio();
   a.loop = true; a.preload = 'none'; a.volume = 0;
-  let piece = PIECES[0], want = false, off = false, quiet = false, hidden = false, waiting = false, masterVolume = 1, last = performance.now();
-  const should = () => want && !off && !quiet && !hidden && masterVolume > 0;
-  const begin = () => { waiting = false; a.play().catch(() => { waiting = true; }); };
+  let piece = PIECES[0], want = false, off = false, quiet = false, hidden = false, waiting = false, unsupported = false, masterVolume = 1, last = performance.now();
+  a.addEventListener('error', () => {
+    waiting = false;
+    if (a.error?.code === 4) unsupported = true;
+  });
+  const should = () => want && !off && !quiet && !hidden && !unsupported && masterVolume > 0;
+  const begin = () => { if (unsupported) return; waiting = false; a.play().catch(() => { waiting = true; }); };
   // (in and out over a second or two, never cut; stopped once it is silent)
   setInterval(() => {
     const now = performance.now(), dt = Math.min(0.2, (now - last) / 1000); last = now;

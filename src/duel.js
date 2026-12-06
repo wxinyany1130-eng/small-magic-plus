@@ -100,7 +100,7 @@ function near(p1, q1, p2, q2) {
   return c1.copy(p1).addScaledVector(d1, u).distanceTo(c2.copy(p2).addScaledVector(d2, v));
 }
 
-export function createDuel({ world, air, fx, scene, camera, walker, staff, me, other, sound, dom, view, skill = 0.55, difficulty = null, onMatchEnd = null, calm = false, asleep = false, dev = false, set: set0 = 'duel' }) {
+export function createDuel({ world, air, fx, scene, camera, walker, staff, me, other, sound, dom, view, skill = 0.55, difficulty = null, onMatchEnd = null, getAimDir = null, isActive = null, isLooking = null, calm = false, asleep = false, dev = false, set: set0 = 'duel' }) {
   let tier = resolveBotTier(difficulty ?? skill);
   let matchNotified = false;
   const U = air.uniforms, Rl = structuredClone(RULES);
@@ -617,30 +617,39 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
   }
 
   // --- you ---
-  const held = { bolt: false, ward: false, blast: false, frost: false, wall: false, tap: false }, dir = V(), eye = V();
+  const held = { bolt: false, ward: false, blast: false, frost: false, wall: false, tap: false, mouseAim: false }, dir = V(), eye = V(), tmpRay = V();
+  let targetLockOn = false;
   if (dom) {
-    dom.addEventListener('mousedown', (e) => { if (document.pointerLockElement !== dom) return; if (e.button === 0) { held.bolt = true; held.tap = true; } if (e.button === 2) held.ward = true; if (e.button === 1) { held.blast = true; e.preventDefault(); } });
+    dom.addEventListener('mousedown', (e) => {
+      if (game.deaf || game.held || (isActive && !isActive())) return;
+      held.mouseAim = document.pointerLockElement !== dom;
+      if (e.button === 0) { held.bolt = true; held.tap = true; }
+      if (e.button === 2) held.ward = true;
+      if (e.button === 1) { held.blast = true; e.preventDefault(); }
+    });
     // (the wheel, pressed, gathers an explosion as Q does: for a hand that would sooner stay on the keys that move it)
     addEventListener('mouseup', (e) => { if (e.button === 0) held.bolt = false; if (e.button === 2) held.ward = false; });
     dom.addEventListener('auxclick', (e) => e.preventDefault());
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('keydown', (e) => { if (e.repeat || game.deaf) return; if (e.code === 'KeyQ') held.blast = true; if (e.code === 'KeyF') held.wall = true; if (e.code === 'KeyE') held.frost = true; if (e.code === 'KeyT' && dev && !net) { if (mind.asleep) mind.asleep = false; else if (mind.calm) { mind.calm = false; mind.asleep = true; } else mind.calm = true; } if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') you.wants.dash = true; });
     addEventListener('keyup', (e) => { if (e.code === 'KeyE') held.frost = false; });
-    addEventListener('blur', () => { held.bolt = held.ward = held.blast = held.frost = false; });
+    addEventListener('blur', () => { held.bolt = held.ward = held.blast = held.frost = held.mouseAim = false; });
   }
   let moved = [0, 0], upHeld = false, stepsSeen = 0, pad = null;
   function aimYou() {
     const w = you, want = w.wants;
-    camera.getWorldDirection(dir);
-    // (what the middle of the view is on: the ground, a tree, or him)
-    const hit = world.aim(camera.position, dir, 90);
+    const useCursor = Boolean(held.mouseAim && dom && document.pointerLockElement !== dom && getAimDir);
+    if (!useCursor || !getAimDir(camera, dir)) camera.getWorldDirection(dir);
+    // (what the middle of the view is on: the ground, a tree, or him; start past 3rd-person shoulder offset)
+    const rayBase = view() ? tmpRay.copy(camera.position).addScaledVector(dir, 3.5) : camera.position;
+    const hit = world.aim(rayBase, dir, 90);
     let far = hit.dist;
-    eye.copy(camera.position).addScaledVector(dir, 90);
+    eye.copy(rayBase).addScaledVector(dir, 90);
     const f = foe.feet;
-    if (!foe.dead && near(camera.position, eye, V(f.x, f.y + Rl.body.low, f.z), V(f.x, f.y + Rl.body.high, f.z)) < Rl.body.r) far = Math.min(far, c1.distanceTo(camera.position));
+    if (!foe.dead && near(rayBase, eye, V(f.x, f.y + Rl.body.low, f.z), V(f.x, f.y + Rl.body.high, f.z)) < Rl.body.r) far = Math.min(far, c1.distanceTo(rayBase));
     // (or a wall)
-    const stop = walls.cross(camera.position, eye); if (stop) far = Math.min(far, stop.t * 90);
-    want.at.copy(camera.position).addScaledVector(dir, far);
+    const stop = walls.cross(rayBase, eye); if (stop) far = Math.min(far, stop.t * 90);
+    want.at.copy(rayBase).addScaledVector(dir, far);
     want.on.copy(hit.point);
     // (a press shorter than a frame is still a press: it is held for the one frame after it, and no longer. Kept until
     // a spell could begin, a click made in the count before a round was cast by itself as the round began.)
@@ -785,7 +794,9 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
     /** Deaf to the keys: a menu is over the game, and what is typed is the menu's. */
     get deaf() { return Boolean(game.deaf); }, set deaf(v) { game.deaf = Boolean(v); },
     /** Whatever was pressed is forgotten: keys struck while a menu was up are not spells to cast when it goes. */
-    forget() { held.bolt = held.ward = held.blast = held.frost = held.wall = held.tap = false; you.wants.dash = you.wants.blast = you.wants.wall = false; },
+    forget() { held.bolt = held.ward = held.blast = held.frost = held.wall = held.tap = held.mouseAim = false; you.wants.dash = you.wants.blast = you.wants.wall = false; },
+    get targetLock() { return targetLockOn; },
+    set targetLock(v) { targetLockOn = Boolean(v); },
     /** Held at the beginning of a round: for the title, where the two only stand. */
     get held() { return Boolean(game.held); }, set held(v) { game.held = Boolean(v); },
     get shake() { return game.shake; }, get white() { return game.white; }, cast, theirs,
@@ -807,9 +818,20 @@ export function createDuel({ world, air, fx, scene, camera, walker, staff, me, o
       if (pad) { if (pad.blast) held.blast = true; if (pad.wall) held.wall = true; if (pad.dash) you.wants.dash = true; }
     },
     /** For whoever plays it without hands: holds a thing down, or lets it go; 'dash' is done at once. */
-    press(what, down = true) { if (what === 'dash') you.wants.dash = true; else { held[what] = down; if (what === 'bolt' && down) held.tap = true; } },
+    press(what, down = true) { held.mouseAim = false; if (what === 'dash') you.wants.dash = true; else { held[what] = down; if (what === 'bolt' && down) held.tap = true; } },
     update(dt) {
       lamps.length = 0; rings.length = 0; biting = false; clock += dt;
+      // Optional soft lock-on camera assist for mobile / unlocked mode
+      if (targetLockOn && !game.held && !game.deaf && !you.dead && !foe.dead && (!dom || document.pointerLockElement !== dom) && !(isLooking?.())) {
+        const dx = foe.feet.x - walker.feet.x, dz = foe.feet.z - walker.feet.z, d = Math.hypot(dx, dz) || 1;
+        const wantYaw = Math.atan2(dx, dz);
+        let diff = wantYaw - walker.yaw;
+        diff -= Math.round(diff / (Math.PI * 2)) * Math.PI * 2;
+        walker.yaw += diff * Math.min(1, dt * 5.2);
+        const dy = (walker.feet.y + 1.66) - (foe.feet.y + 1.1);
+        const wantPitch = clamp(Math.atan2(dy, d) + 0.04, -0.75, 0.75);
+        walker.pitch += (wantPitch - walker.pitch) * Math.min(1, dt * 4.5);
+      }
       // the round (held at its beginning while the title is up: the two stand facing each other, and wait)
       game.t += dt;
       if (game.held) { game.phase = 'ready'; game.t = 0; }

@@ -157,6 +157,17 @@ const CSS = `
   #duel .num .face { position: relative; background: linear-gradient(var(--a) 12%, var(--b) 55%, var(--c) 92%); -webkit-background-clip: text; background-clip: text; color: transparent; }
   #duel .ring { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; }
   #duel .ring::before { content: ''; position: absolute; left: -40px; top: -40px; width: 80px; height: 80px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--c), 0 0 12px var(--g); }
+  @media (max-width: 760px) {
+    #duel { --u: clamp(0.45px, 0.095vw, 0.85px); --lw: min(39vw, 220px); }
+    #duel .life { top: calc(6px + env(safe-area-inset-top, 0px)); }
+    #duel .life.you { left: 8px; }
+    #duel .life.foe { right: 8px; }
+    #duel .round { top: calc(6px + env(safe-area-inset-top, 0px)); width: 40px; margin-left: -20px; }
+    #duel .round b { top: 11px; font-size: 14px; }
+    #duel .round small { font-size: 7px; margin-top: 1px; letter-spacing: .12em; }
+    #duel .said { top: 22%; font-size: clamp(20px, 5.4vw, 34px); letter-spacing: .12em; padding: 0 12px; }
+    #duel .soon { top: calc(50% + 38px); --s: 28px; gap: 6px; }
+  }
   body.shot #duel { display: none; }`;
 
 export function createDuelHud({ rules, camera }) {

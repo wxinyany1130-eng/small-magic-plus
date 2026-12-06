@@ -45,6 +45,7 @@ import { createTutorial } from './tutorial.js';
 import { createSkills } from './skills.js';
 import { createEnvironment, ENV_TIME_LABELS, ENV_WEATHER_LABELS } from './env.js';
 import { createTrials } from './trials.js';
+import { createTouchUi } from './touch-ui.js';
 
 const q = new URLSearchParams(location.search);
 const capture = q.has('capture'), testing = q.has('patch-test');
@@ -54,11 +55,18 @@ const dev = q.has('dev');
 if (dev) document.body.classList.add('dev');
 // Sandbox opens by default; ?duel enters 1v1 Best-of-3 local duel mode (without buildings, using procedural wizards).
 let duelling = q.has('duel') && !q.has('sandbox') && !q.has('nowizard');
+const autoStartDuel = duelling && q.has('autostart');
 if (duelling) document.body.classList.add('duelling');
-const goMode = (toDuel) => {
+const goMode = (toDuel, { autostart = false } = {}) => {
   const u = new URL(location.href);
   u.searchParams.delete('sandbox');
-  if (toDuel) u.searchParams.set('duel', ''); else u.searchParams.delete('duel');
+  u.searchParams.delete('autostart');
+  if (toDuel) {
+    u.searchParams.set('duel', '');
+    if (autostart) u.searchParams.set('autostart', '1');
+  } else {
+    u.searchParams.delete('duel');
+  }
   location.href = u.toString().replace(/=(?=&|$)/g, '');
 };
 // What is missing from this copy, said where it is seen: one line at the foot of the page.
@@ -69,6 +77,8 @@ const timings = {};
 let mark = performance.now();
 const lap = (name) => { const now = performance.now(); timings[name] = Math.round(now - mark); mark = now; };
 const loading = document.getElementById('loading');
+const reloadBtn = document.getElementById('cover-reload');
+if (reloadBtn) reloadBtn.addEventListener('click', () => location.reload());
 // The cover is over everything while the meadow is made, and until they begin.
 const title = document.getElementById('title'), bar = document.getElementById('sigil');
 if (capture) title?.remove();
@@ -82,23 +92,41 @@ const say = (text) => { told = Math.min(0.95, told + 0.1); if (loading) loading.
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 // If making the game fails, they are told so, and are not left looking at a circle that will never close.
 let ready = false;
-const failed = (e) => { if (ready || !loading?.isConnected) return; loading.textContent = 'Could not start: reload the page'; loading.classList.add('failed'); console.error('loading failed:', e?.reason ?? e?.error ?? e?.message ?? e); };
+const failed = (e) => {
+  if (ready || !loading?.isConnected) return;
+  loading.textContent = '渲染初始化失败（请确认浏览器支持 WebGL2 并开启硬件加速）· Could not start WebGL2';
+  loading.classList.add('failed');
+  if (reloadBtn) reloadBtn.hidden = false;
+  console.error('loading failed:', e?.reason ?? e?.error ?? e?.message ?? e);
+};
 addEventListener('error', failed);
 addEventListener('unhandledrejection', failed);
 
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(capture ? 1 : Math.min(devicePixelRatio, 1.5));
+const isMobileDevice = Boolean(
+  window.matchMedia?.('(pointer: coarse)')?.matches ||
+  /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent) ||
+  ('ontouchstart' in window && innerWidth <= 1024)
+);
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+} catch (err) {
+  failed(err);
+  throw err;
+}
+renderer.setPixelRatio(capture ? 1 : Math.min(devicePixelRatio, isMobileDevice ? 1.25 : 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.autoClear = false;
-// A browser with its hardware acceleration off draws on the processor: a frame takes seconds, and loading minutes.
-// They are told what to change, at once, and nothing more is made. (?slow: go on all the same.)
+// Detect software rasterizer and gracefully fall back to Low quality instead of hanging the page
+let isSoftwareRenderer = false;
 {
-  const gl = renderer.getContext(), named = gl.getExtension('WEBGL_debug_renderer_info');
+  const gl = renderer.getContext(), named = gl?.getExtension?.('WEBGL_debug_renderer_info');
   const card = named ? String(gl.getParameter(named.UNMASKED_RENDERER_WEBGL)) : '';
   if (!capture && !q.has('slow') && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(card)) {
-    if (loading) { loading.textContent = 'Turn on hardware acceleration in your browser'; loading.classList.add('failed'); }
-    console.warn('drawn on the processor:', card);
-    await new Promise(() => {});
+    isSoftwareRenderer = true;
+    console.warn('software renderer detected, using low quality preset:', card);
+    lack('检测到当前环境使用软件渲染：已自动开启低画质保障流畅（桌面端建议在浏览器设置开启硬件加速）');
   }
 }
 renderer.shadowMap.enabled = true;
@@ -153,17 +181,18 @@ const fx = createFx(air);
 scene.add(fx.group);
 // things to break: what is built in the meadow, standing on Patch's destruction physics. Where there is no WebGPU, none.
 // (They are raised before the fire is made: nothing grows through their paving, so nothing burns there.)
-say('Raising the walls');
+say('正在搭建魔法建筑 · Raising the walls');
 await turn();
 const ruin = q.has('noruin') || duelling ? null : await createRuin({ air, meadow: world, scene, fx, say, turn }).catch((e) => { console.warn('no buildings:', e); return null; });
 if (ruin) world.blockers = (f) => { ruin.block(f); world.capBlock?.(f); };
 // (no WebGPU, or it failed: the meadow and the spells are all there, the buildings are not, and they are told why)
-else if (!q.has('noruin') && !duelling) lack('No buildings here: this browser has no WebGPU');
+else if (!q.has('noruin') && !duelling) lack('提示：当前浏览器暂不支持 WebGPU 建筑物理，沙盒已自动省略房屋倒塌物理（草地/树木/12种法术均可畅玩）；「⚔️ 魔法对决模式」不依赖 WebGPU，可完整游玩！');
 lap('ruin');
 const flames = createFlames(air);
 scene.add(flames.mesh);
 const fire = createFire({ world, air, fx, flames });
-const spellsBar = spellBar(document.getElementById('spells'), SPELLS);
+let spells = null;
+const spellsBar = spellBar(document.getElementById('spells'), SPELLS, 'ui/', (i) => spells?.select(i));
 const beam = createBeam(air);
 scene.add(beam.mesh);
 // (the ground is dug where there are no duels: in one, both would have to see the same holes)
@@ -237,11 +266,14 @@ const skills = !duelling ? createSkills({
   },
 }) : null;
 if (manaBarEl) manaBarEl.hidden = Boolean(duelling) || capture;
-const spells = staff && !duelling ? createSpells({
+spells = staff && !duelling ? createSpells({
   world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, scene, camera, walker,
   dom: renderer.domElement,
   skills,
   getEnvModifiers: () => env.getModifiers(),
+  getAimDir: (cam, out) => input.getAimRay(cam, out),
+  isActive: () => begun && !paused && !deaf && !menuUp,
+  isThird: () => third,
   onSpellCast: (key) => { env.noteSpellInRain(key); trials?.onSpellCast(key); },
   onSpellImpact: (info) => trials?.onSpellImpact(info),
   onCleavePieces: (pieces) => trials?.onCleavePieces(pieces),
@@ -298,7 +330,7 @@ const showDuelResult = ({ winner, won, tier }) => {
   if (grabEl) grabEl.hidden = true;
   document.exitPointerLock?.();
 };
-// The duel: you and the other wizard, by the same rules.
+let touchUi = null;
 const duel = duelling && me && other ? createDuel({
   world, air, fx, scene, camera, walker, staff, me, other, sound,
   dom: capture ? null : renderer.domElement,
@@ -306,6 +338,9 @@ const duel = duelling && me && other ? createDuel({
   skill: q.has('bot') ? Math.min(1, Math.max(0, Number(q.get('bot')))) : 0.55,
   difficulty: q.get('bot') ?? 'normal',
   onMatchEnd: showDuelResult,
+  getAimDir: (cam, out) => input.getAimRay(cam, out),
+  isActive: () => begun && !paused && !deaf && !menuUp,
+  isLooking: () => Boolean(touchUi?.isLooking),
   calm: q.has('calm') || testing,
   asleep: q.has('asleep'),
   dev,
@@ -319,7 +354,6 @@ if (duelResultEl && duel) {
     if (action === 'rematch') {
       duelResultEl.hidden = true;
       duel.again(duel.set);
-      renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
     } else if (action === 'cycleTier') {
       const idx = BOT_TIER_ORDER.indexOf(duel.difficulty.id);
       const nextId = BOT_TIER_ORDER[(idx + 1) % BOT_TIER_ORDER.length];
@@ -327,7 +361,6 @@ if (duelResultEl && duel) {
       if (lab.settings) { lab.settings.botTier = nextId; lab.setSettings?.({ botTier: nextId }); }
       duelResultEl.hidden = true;
       duel.again(duel.set);
-      renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
     } else if (action === 'sandbox') {
       goMode(false);
     }
@@ -336,7 +369,7 @@ if (duelResultEl && duel) {
 // Another player to fight, where the game is played on Patch (net.js); what the page does about it is said further down.
 let onNet = null;
 const net = duel ? createNet({ duel, onChange: (s) => onNet?.(s) }) : null;
-if (duel) { document.getElementById('spells').hidden = true; const h = document.getElementById('hint'); if (h) h.innerHTML = `WASD 移动 &middot; Space 跳跃/二段跳 &middot; Shift 冲刺（配合 Space 腾空）<br>左键点按闪电 / 按住火焰 &middot; 右键护盾 &middot; F 石墙 &middot; Q/中键爆炸 &middot; E 冰霜 &middot; N 昼夜 &middot; U 天气 &middot; V 视角 &middot; P/Esc 暂停${dev ? ' &middot; 5-0 rules' : ''}`; }
+if (duel) { document.getElementById('spells').hidden = true; const h = document.getElementById('hint'); if (h) h.innerHTML = `WASD 移动 · Space 跳跃/二段跳 · Shift 冲刺 · 左键点按闪电/按住火球 · 右键护盾 · F 石墙 · Q 爆炸 · E 冰霜<br>按 L 或右上角锁定 FPS 准星 · N 昼夜 · U 天气 · V 视角 · P 菜单 · H 隐藏提示${dev ? ' · 5-0 rules' : ''}`; }
 
 // The one clock. Everything that moves is a function of it; `pace` is how fast it runs (1 as a rule).
 const clock = { pace: 1 };
@@ -424,6 +457,7 @@ function tick(dt) {
   // (while the Cleave is drawn the look moves its brush, and the view holds still)
   // (and while its brush is out he stands where he is; the right button, or a pad's left trigger, puts it away)
   if (cleave?.locked && inp.strafe) cleave.cancel();
+  input.leftLook = cleave?.phase === 'draw';
   if (cleave?.steer(inp.look.x, inp.look.y)) { inp.look.x = 0; inp.look.y = 0; inp.move.x = 0; inp.move.y = 0; inp.jump = inp.jumpHeld = false; inp.sprint = false; inp.dash = false; inp.spell = 0; }
   if (cutTip) cutTip.hidden = cleave?.phase !== 'aim';
   // (while the giant stands they stand where they are, and turn: he turns with them)
@@ -570,13 +604,19 @@ lap('shaders');
 // The first frames are drawn before Patch is told the demo is ready, and each is waited for: the card builds a
 // good deal the first time it draws a thing, after JavaScript has gone on, and that must not land after ready.
 function gpuDone() {
-  const gl = renderer.getContext(), sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  const gl = renderer.getContext();
+  if (!gl?.fenceSync || !gl?.clientWaitSync) return Promise.resolve();
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!sync) return Promise.resolve();
   gl.flush();
   return new Promise((resolve) => {
+    const startT = performance.now();
     const poll = () => {
-      if (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) return void setTimeout(poll, 4);
-      gl.deleteSync(sync);
-      resolve();
+      if (performance.now() - startT > 1200 || gl.clientWaitSync(sync, 0, 0) !== gl.TIMEOUT_EXPIRED) {
+        gl.deleteSync(sync);
+        return void resolve();
+      }
+      setTimeout(poll, 4);
     };
     poll();
   });
@@ -635,9 +675,10 @@ function run() {
     if (innerWidth !== fitW || innerHeight !== fitH) fitView();
     const now = performance.now();
     const rawDt = (now - last) / 1000;
-    tick(rawDt);
     last = now;
+    // Apply quality scaling before rendering the frame so buffer resizes never leave a cleared black frame
     quality.onFrame(rawDt, { begun, paused, ruinAsleep: ruin?.asleep ?? true });
+    tick(rawDt);
     updateFpsHud(now);
   } : null);
 }
@@ -682,16 +723,23 @@ if (!capture) {
   const setPaused = (v) => {
     if (!begun || testing || v === paused || (v && net?.playing)) return;
     paused = v;
+    document.body.classList.toggle('paused', v);
     if (menu) { menuUp = v; sound?.dull(v); if (v) page('pause'); else shut(); } else pauseEl.hidden = !v;
-    if (v) { spells?.release(); padCast = false; }
+    if (v) {
+      spells?.release();
+      duel?.forget();
+      touchUi?.releaseAll();
+      padCast = false;
+      document.exitPointerLock?.();
+    }
     run();
   };
   // The title: the meadow alive behind the menu, the two wizards standing in the ring, the eye going slowly by.
   // (Where the game is a duel; the sandbox keeps its plain cover for now.)
-  const titleOn = Boolean(duel) && !testing, online = Boolean(net?.available);
+  const titleOn = Boolean(duel) && !testing && !autoStartDuel, online = Boolean(net?.available);
   const toTitle = (page = 'main') => {
     titled = true; free = titleEye; titleT = 0;
-    document.body.classList.add('titled'); document.body.classList.remove('menued'); document.body.classList.toggle('blurred', page !== 'main');
+    document.body.classList.add('titled'); document.body.classList.remove('menued', 'paused'); document.body.classList.toggle('blurred', page !== 'main');
     duel.held = true; duel.again(rulesKey);
     menuUp = true; deaf = true; duel.deaf = true; if (music) music.on = true; menu.show(page); run();
   };
@@ -702,15 +750,19 @@ if (!capture) {
     duel.held = false; menuUp = false; deaf = false; duel.deaf = false; if (music) music.on = false; menu?.hide();
   };
   leaveTitle = fromTitle;
-  const start = (pad) => {
+  const start = (pad, { lockPointer = false } = {}) => {
     if (begun) return;
     if (titled) { fromTitle(); duel.again(rulesKey); duel.forget(); }
+    document.body.classList.remove('titled', 'paused');
     input.hush = true;
     begun = true; byPad = pad;
-    title.classList.add('gone'); setTimeout(() => { if (begun) title.hidden = true; }, 1400);
-    if (!pad && !testing) dom.requestPointerLock?.()?.catch?.(() => {});
+    title.classList.add('gone'); setTimeout(() => { if (begun) title.hidden = true; }, 1100);
+    if (lockPointer && !pad && !testing && !isMobileDevice) dom.requestPointerLock?.()?.catch?.(() => {});
     setTimeout(() => hint.classList.add('faded'), 12000);
     tutorial?.start(spells);
+    if (!ruin && !duelling) {
+      showToast('已进入自由草地沙盒（当前环境无 WebGPU 建筑，12 法术均可正常施展）', 3600);
+    }
     run();
   };
   // The ways in, and the rest of what the title's menu holds. A duel with a friend (a room of your own, and a link to
@@ -719,14 +771,13 @@ if (!capture) {
   const lobby = document.getElementById('lobby'), grab = document.getElementById('grab');
   const WHY = { left: 'Your rival left', lost: 'The connection was lost', room_full: 'That duel is full', room_not_found: 'That duel is over', room_needs_update: 'Reload the page to play' };
   let copied = null;
-  // (in a game with the mouse let go and no menu up, they are told how to take it up again)
   const told = () => {
-    const modalOpen = document.getElementById('duel-result')?.hidden === false || document.getElementById('trial-result')?.hidden === false;
-    if (grab) grab.hidden = !(begun && !paused && !locked && !menu?.shown && !modalOpen && !testing && device !== 'pad');
+    if (grab) grab.hidden = true;
   };
   // (what is kept from one visit to the next)
-  const SET = { sound: true, music: true, volume: 75, quality: 'auto', unlimitedMana: false, botTier: 'normal', envTime: 'day', envWeather: 'clear', piece: 'achaidh', menu: 'paper', behind: true, look: 2, hint: true, pad: 'auto' };
+  const SET = { sound: true, music: true, volume: 75, quality: 'auto', touchUi: 'auto', targetLock: isMobileDevice, unlimitedMana: false, botTier: 'normal', envTime: 'day', envWeather: 'clear', piece: 'achaidh', menu: 'paper', behind: true, look: 2, hint: true, pad: 'auto' };
   const VOLUMES = [0, 25, 50, 75, 100];
+  const TOUCH_MODES = [['auto', '自动 (触屏显示)'], ['on', '始终显示'], ['off', '隐藏']];
   const MENUS = [['paper', 'paper'], ['clicks', 'soft clicks'], ['balafon', 'a balafon'], ['off', 'none']];
   try { Object.assign(SET, JSON.parse(localStorage.getItem('small-magic.settings') ?? '{}')); } catch { /* nothing kept */ }
   const LOOK = [0.6, 0.8, 1, 1.3, 1.7], LOOKS = ['slow', 'gentle', 'as made', 'quick', 'fast'], look0 = input.sensitivity;
@@ -734,7 +785,14 @@ if (!capture) {
     const vol = Math.max(0, Math.min(1, (SET.volume ?? 75) / 100));
     if (sound) { sound.quiet = !SET.sound; sound.volume = vol; }
     if (music) { music.quiet = !SET.sound; music.off = !SET.music; music.piece = SET.piece; music.volume = vol; }
-    quality.setMode(SET.quality ?? 'auto');
+    quality.setMode(SET.quality ?? 'auto', {
+      initialTier: isSoftwareRenderer ? 'low' : isMobileDevice ? 'medium' : 'high',
+    });
+    touchUi?.setMode(SET.touchUi ?? 'auto');
+    if (duel) {
+      duel.targetLock = Boolean(SET.targetLock);
+      touchUi?.setTargetLock(duel.targetLock);
+    }
     skills?.setUnlimited(Boolean(SET.unlimitedMana));
     if (duel && !q.has('bot')) duel.setDifficulty(SET.botTier ?? 'normal');
     env.apply(SET.envTime ?? 'day', SET.envWeather ?? 'clear');
@@ -752,7 +810,12 @@ if (!capture) {
   lab.music = music;
   lab.settings = SET;
   lab.setSettings = (patch) => { Object.assign(SET, patch); settle(); menu?.draw(); };
-  if (!testing) settle();
+  if (!testing) {
+    // initial settle after touchUi is created below; here only apply audio/env before menu setup
+    const vol = Math.max(0, Math.min(1, (SET.volume ?? 75) / 100));
+    if (sound) { sound.quiet = !SET.sound; sound.volume = vol; }
+    if (music) { music.quiet = !SET.sound; music.off = !SET.music; music.piece = SET.piece; music.volume = vol; }
+  }
   const BACK = { do: 'back', text: 'Back' };
   const key = (k, what) => `<i>${k}</i><span>${what}</span>`;
   const pages = {
@@ -782,14 +845,16 @@ if (!capture) {
       text: `<div class="keys">${(device === 'pad' ? (duel
         ? [[G('ls'), 'Move'], [G('rs'), 'Aim'], [G('south'), 'Jump, and again in the air'], [G('r2'), `Dash; upward with ${G('south')} held`], [`${G('r1')} tapped`, 'Lightning'], [`${G('r1')} held`, 'Fire, larger the longer'], [G('l2'), 'Ward'], [G('west'), 'Wall of stone'], [G('north'), 'Explosion'], [`${G('l1')} held`, 'Frost'], [G('r3'), 'Change the view'], [G('start'), 'Pause']]
         : [[G('ls'), 'Move'], [G('rs'), 'Look'], [G('l3'), 'Sprint'], [G('south'), 'Jump'], [G('east'), `Dash; upward with ${G('south')} held`], [G('r2'), 'Cast; hold for more'], ...(COLOSSUS ? [[`${G('r2')}, with the tenth spell`, 'The Colossus: hold, then let go']] : []), [`${G('l1')} ${G('r1')}`, 'Change spell'], [`${G('r2')}, then ${G('r2')} held and ${G('rs')}`, 'Cleave: time stops; draw the line, let go to cut'], [G('l2'), 'Cleave: never mind'], [`${G('north')}, held`, 'Reset the meadow'], [G('r3'), 'Change the view'], [G('start'), 'Pause']])
-        : duel ? [['W A S D', 'Move'], ['Space', 'Jump, and again in the air'], ['Shift', 'Dash; upward with Space'], ['Left button, tapped', 'Lightning'], ['Left button, held', 'Fire, larger the longer'], ['Right button', 'Ward'], ['F', 'Wall of stone'], ['Q or the wheel', 'Explosion'], ['E, held', 'Frost'], ['V', 'Change the view'], ['P or Esc', 'Pause'], ['M', 'Sound on or off']]
-        : [['W A S D', 'Move'], ['Shift', 'Dash; upward with Space. Held on, sprint'], ['Space', 'Jump'], ['Left button', 'Cast; hold for more'], [COLOSSUS ? '1 to 0, or the wheel' : '1 to 9, or the wheel', 'Change spell'], ...(COLOSSUS ? [['0: hold, then let go', 'The Colossus: a giant strikes where the circle is']] : []), ['9: click, then drag', 'Cleave: time stops; draw the line, let go to cut'], ['Right button', 'Cleave: never mind'], ['R', 'Reset the meadow'], ['V', 'Change the view'], ['P or Esc', 'Pause'], ['M', 'Sound on or off'], ['H', 'Hide the line of controls']]).map(([a, b]) => key(a, b)).join('')}</div>`,
+        : duel ? [['W A S D', '移动 Move'], ['Space', '跳跃 / 二段跳 Jump'], ['Shift', '冲刺（配合 Space 腾空）Dash'], ['左键点按 / 长按', '闪电 / 蓄力火球（自由光标指向落点）'], ['右键按住', '魔法护盾（精准招架反弹火球）'], ['F / Q / E', '石墙 / 爆炸圈 / 寒霜喷流'], ['L 键 / 右上角', '切换 FPS 锁定准星视角'], ['触屏设备', '左下摇杆移动 · 滑屏转向 · 右下技能键'], ['V / N / U / P', '视角 / 昼夜 / 天气 / 菜单']]
+        : [['W A S D', '移动 Move'], ['Shift / Space', '冲刺疾跑 / 跳跃'], ['左键点按 / 长按', '施放或蓄力法术（自由光标指向施法）'], ['右键拖拽 / 滑屏', '自由转动视角 Look'], ['1–9, 0, -, = 或点击图标', '切换 12 种沙盒法术'], ['L 键 / 右上角', '切换 FPS 锁定准星视角'], ['C / T / R', '法术图鉴 / 五关试炼 / 复原场景'], ['N / U / V / P', '昼夜 / 天气 / 第一三人称 / 菜单']]).map(([a, b]) => key(a, b)).join('')}</div>`,
       lines: [BACK],
     }),
     settings: () => ({
       title: 'Settings',
       lines: [
         { do: 'quality', text: 'Quality 画质', value: SET.quality === 'auto' ? `自动 (${quality.label})` : (QUALITY_MODE_LABELS[SET.quality] ?? '高') },
+        { do: 'touchUi', text: 'Touch Controls 触屏按键', value: TOUCH_MODES.find(([k]) => k === (SET.touchUi ?? 'auto'))?.[1] ?? '自动' },
+        duel && { do: 'targetLock', text: 'Target Lock 追踪对手', value: SET.targetLock ? '开' : '关' },
         duel && { do: 'botTier', text: 'AI Difficulty 难度', value: duel.difficulty.label },
         !duel && skills && { do: 'manaMode', text: 'Mana 魔力机制', value: SET.unlimitedMana ? '无限 (自由沙盒)' : '正常 (蓝耗+冷却)' },
         { do: 'envTime', text: 'Time 时段', value: ENV_TIME_LABELS[SET.envTime ?? 'day'] ?? '白昼' },
@@ -802,7 +867,7 @@ if (!capture) {
         { do: 'look', text: 'Sensitivity 灵敏度', value: LOOKS[SET.look] ?? 'as made' },
         { do: 'hint', text: 'Controls hint 按键提示', value: SET.hint !== false ? 'on' : 'off' },
         !duel && tutorial && { do: 'tutorial', text: 'Replay tutorial 重播引导' },
-        { do: 'view', text: 'View', value: SET.behind ? 'from behind him' : 'through his eyes' },
+        { do: 'view', text: 'View 视角', value: SET.behind ? 'from behind him' : 'through his eyes' },
         { do: 'padkind', text: 'Controller shown as', value: KINDS.find(([k]) => k === SET.pad)?.[1] ?? KINDS[0][1] },
         BACK,
       ],
@@ -816,13 +881,18 @@ if (!capture) {
       const best = trials?.bestStars ?? {};
       return {
         title: 'Trials · 五关试炼',
-        text: '<p class="small">限定法术摧毁指定建筑冲刺三星；第 4/5 关石像守卫会巡逻修缮并震退靠近的巫师（聚拢 / 冰霜 / 爆炸等可击晕）。</p>',
-        lines: [
+        text: ruin
+          ? '<p class="small">限定法术摧毁指定建筑冲刺三星；第 4/5 关石像守卫会巡逻修缮并震退靠近的巫师（聚拢 / 冰霜 / 爆炸等可击晕）。</p>'
+          : '<p class="small"><b>提示：</b>当前设备/浏览器暂不支持 WebGPU 建筑破坏物理，五关破坏试炼暂不可用。你可以继续在草地自由施放全部 12 种法术，或体验「⚔️ 魔法对决模式」！</p>',
+        lines: ruin ? [
           ...TRIAL_LEVELS.map((t, idx) => {
             const s = best[t.id] ?? 0;
             return { do: 'startTrial', rules: String(idx), text: t.title, value: `${'★'.repeat(s)}${'☆'.repeat(3 - s)} · ${t.targetName} · ${t.timeLimitSec}s` };
           }),
           trials?.active && { do: 'exitTrial', text: '退出试炼 · 返回自由沙盒' },
+          BACK,
+        ] : [
+          { do: 'duel', text: '⚔️ 切换至 1v1 魔法对决模式 (无需 WebGPU)' },
           BACK,
         ],
       };
@@ -844,9 +914,10 @@ if (!capture) {
             { do: 'resume', text: 'Resume 继续游戏' },
             skills && { do: 'codex', text: 'Codex 法术图鉴' },
             trials && { do: 'trials', text: 'Trials 挑战试炼 (5关)' },
-            { do: 'duel', text: 'Duel 本地对决 (1v1 三局两胜)' },
+            { do: 'duel', text: '⚔️ 切换魔法对决模式 (1v1)' },
             { do: 'controls', text: 'Controls 操作说明' },
             { do: 'settings', text: 'Settings 设置' },
+            { do: 'cover', text: '🏠 返回开场封面' },
           ],
     }),
     credits: () => ({
@@ -877,7 +948,7 @@ if (!capture) {
     hear: (what, l) => { if (l?.do !== 'menus') sound?.cue('menu', { set: SET.menu, what: what === 'choose' && ['practise', 'friend', 'quick', 'sandbox'].includes(l?.do) ? 'start' : what }); },
     act: (l) => {
       const act = l.do;
-      if (act === 'resume') { dom.requestPointerLock?.()?.catch?.(() => {}); if (net?.playing) shut(); else setPaused(false); return; }
+      if (act === 'resume') { if (net?.playing) shut(); else setPaused(false); return; }
       if (act === 'leave') return leave();
       if (act === 'practise') start(device === 'pad');
       else if (act === 'friend') { copied = null; net.friend(); }
@@ -885,23 +956,26 @@ if (!capture) {
       else if (act === 'warmup') { warming = true; seekSay('Looking for a rival'); start(device === 'pad'); }
       else if (act === 'copy') net.invite().then((r) => { copied = r; menu.draw(); });
       else if (act === 'sandbox') goMode(false);
-      else if (act === 'duel') goMode(true);
-      else if (act === 'rematch') { if (duelResultEl) duelResultEl.hidden = true; duel?.again(rulesKey); setPaused(false); dom.requestPointerLock?.()?.catch?.(() => {}); }
+      else if (act === 'duel') goMode(true, { autostart: true });
+      else if (act === 'cover') goMode(false);
+      else if (act === 'rematch') { if (duelResultEl) duelResultEl.hidden = true; duel?.again(rulesKey); setPaused(false); }
       else if (act === 'botTier') {
         const cur = duel?.difficulty?.id ?? SET.botTier ?? 'normal';
         const i = BOT_TIER_ORDER.indexOf(cur);
         SET.botTier = BOT_TIER_ORDER[(i + 1) % BOT_TIER_ORDER.length];
         duel?.setDifficulty(SET.botTier);
-        settle();
+        if (!testing) settle();
         menu.draw();
       }
       else if (act === 'pick') pickRules(l.rules);
       else if (act === 'quality') { const i = QUALITY_MODES.indexOf(SET.quality ?? 'auto'); SET.quality = QUALITY_MODES[(i + 1) % QUALITY_MODES.length]; settle(); menu.draw(); }
+      else if (act === 'touchUi') { const i = TOUCH_MODES.findIndex(([k]) => k === (SET.touchUi ?? 'auto')); SET.touchUi = TOUCH_MODES[(i + 1) % TOUCH_MODES.length][0]; settle(); menu.draw(); }
+      else if (act === 'targetLock') { SET.targetLock = !SET.targetLock; settle(); menu.draw(); }
       else if (act === 'manaMode') { SET.unlimitedMana = !SET.unlimitedMana; settle(); menu.draw(); }
       else if (act === 'envTime') { env.cycleTime(); SET.envTime = env.time; settle(); menu.draw(); }
       else if (act === 'envWeather') { env.toggleWeather(); SET.envWeather = env.weather; settle(); menu.draw(); }
-      else if (act === 'startTrial') { setPaused(false); dom.requestPointerLock?.()?.catch?.(() => {}); trials?.start(Number(l.rules) || 0); }
-      else if (act === 'exitTrial') { trials?.exit(); setPaused(false); dom.requestPointerLock?.()?.catch?.(() => {}); }
+      else if (act === 'startTrial') { setPaused(false); trials?.start(Number(l.rules) || 0); }
+      else if (act === 'exitTrial') { trials?.exit(); setPaused(false); }
       else if (act === 'volume') { const i = VOLUMES.indexOf(SET.volume ?? 75); SET.volume = VOLUMES[(i + 1) % VOLUMES.length]; settle(); menu.draw(); }
       else if (act === 'sound') { SET.sound = !SET.sound; settle(); menu.draw(); }
       else if (act === 'music') { SET.music = !SET.music; settle(); menu.draw(); }
@@ -963,18 +1037,32 @@ if (!capture) {
     }
     draw(); told();
   };
-  addEventListener('blur', () => setPaused(true));
-  document.addEventListener('visibilitychange', () => { shown = !document.hidden; if (music) music.hidden = document.hidden; if (document.hidden) setPaused(true); else run(); });
+  addEventListener('blur', () => { if (locked) setPaused(true); });
+  document.addEventListener('visibilitychange', () => { shown = !document.hidden; if (music) music.hidden = document.hidden; if (document.hidden && begun) setPaused(true); else run(); });
   document.addEventListener('pointerlockchange', () => {
     const now = document.pointerLockElement === dom;
-    if (locked && !now && !byPad && document.getElementById('trial-result')?.hidden !== false && document.getElementById('duel-result')?.hidden !== false) setPaused(true);
-    // (against another player nothing stops: the menu is only laid over the fight, and goes when the mouse is taken up)
-    if (menu && begun && net?.playing) { if (locked && !now) page('pause'); else if (now && menu.shown) shut(); }
-    locked = now; if (now) byPad = false; told();
+    const wasLocked = locked;
+    locked = now;
+    touchUi?.setLocked(now);
+    if (now) byPad = false;
+    if (wasLocked && !now && begun) {
+      if (duel && !net?.playing && !byPad && document.getElementById('duel-result')?.hidden !== false) {
+        setPaused(true);
+      } else if (!duel && !paused) {
+        showToast('已退出准星锁定（恢复自由光标模式 · 按 L 可重新锁定）', 2200);
+      }
+    }
+    if (menu && begun && net?.playing) { if (wasLocked && !now) page('pause'); else if (now && menu.shown) shut(); }
+    told();
   });
   addEventListener('keydown', (e) => {
     useDevice('keys');
     if (e.code === 'KeyH' && !e.repeat) { SET.hint = SET.hint === false; settle(); if (menu?.shown) menu.draw(); }
+    if (e.code === 'KeyL' && !e.repeat && begun && !paused && !menu?.shown && !isMobileDevice) {
+      if (document.pointerLockElement === dom) document.exitPointerLock?.();
+      else dom.requestPointerLock?.()?.catch?.(() => {});
+      return;
+    }
     if (e.code === 'F1' && !e.repeat && begun && !paused) { e.preventDefault(); tutorial?.skip(); return; }
     if (e.code === 'KeyC' && !e.repeat && begun && !duel && skills) {
       e.preventDefault();
@@ -998,7 +1086,7 @@ if (!capture) {
       env.toggleWeather(); SET.envWeather = env.weather; settle(); showToast(`天气切换：${env.label}`, 2200);
       return;
     }
-    if (!begun) { if (titleOn) { if (menu.key(e)) e.preventDefault(); } else if (!['F11', 'F12'].includes(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) start(false); return; }
+    if (!begun) { if (titleOn) { if (menu.key(e)) e.preventDefault(); } return; }
     // (a menu over the game takes the keys; P carries on as it stopped)
     if (menu?.shown) { if (e.code === 'KeyP' && !e.repeat) { if (paused) setPaused(false); else if (net?.playing) shut(); } else if (menu.key(e)) e.preventDefault(); return; }
     // (P or Esc stops the game; against another player nothing can stop, and it only lets the mouse go and lays the menu over the fight)
@@ -1008,7 +1096,40 @@ if (!capture) {
     // (which rules: against the game's own rival, anyone's keys; against a player, the room's maker's)
     if (dev && duel && KEYS[e.code] && !e.repeat && (!net.playing || net.state.maker)) pickRules(KEYS[e.code]);
   });
-  addEventListener('mousedown', (e) => { if (e.target?.closest?.('#tutorial, #trial-result, #duel-result, #enter-duel')) return; useDevice('keys'); if (!begun) { if (!titleOn) start(false); } else if (paused) { if (!menu) { dom.requestPointerLock?.()?.catch?.(() => {}); setPaused(false); } } else if (!locked && !menu?.shown && !testing && document.getElementById('duel-result')?.hidden !== false) dom.requestPointerLock?.()?.catch?.(() => {}); });
+  touchUi = createTouchUi({
+    dom,
+    input,
+    isDuel: Boolean(duel),
+    isMobile: isMobileDevice,
+    hasPointerLock: typeof dom.requestPointerLock === 'function' && !isMobileDevice,
+    isActive: () => begun && !paused && !deaf && !menuUp,
+    onPause: () => { if (begun && !menu?.shown) setPaused(true); else if (paused) setPaused(false); },
+    onToggleLock: () => {
+      if (!begun || paused) return;
+      if (document.pointerLockElement === dom) document.exitPointerLock?.();
+      else dom.requestPointerLock?.()?.catch?.(() => { showToast('当前环境不支持锁定鼠标，已保持自由光标模式', 2200); });
+    },
+    onToggleTargetLock: () => {
+      if (!duel) return;
+      SET.targetLock = !SET.targetLock;
+      if (!testing) settle();
+      showToast(SET.targetLock ? '👁 已开启自动追踪对手视角' : '👁 已关闭追踪对手视角', 1600);
+    },
+    onReset: () => { if (spells && begun && !paused) resetMeadow(); },
+    onCycleTime: () => { if (!begun || paused) return; env.cycleTime(); SET.envTime = env.time; settle(); showToast(`时段切换：${env.label}`, 1600); },
+    onToggleWeather: () => { if (!begun || paused) return; env.toggleWeather(); SET.envWeather = env.weather; settle(); showToast(`天气切换：${env.label}`, 1800); },
+    onToggleView: () => { if (me && begun && !paused) third = !third; },
+    onSandboxCast: (down) => {
+      if (!spells || !begun || paused) return;
+      if (down) spells.press('virtual');
+      else spells.release('virtual');
+    },
+    onDuelPress: (what, down) => {
+      if (!duel || !begun || paused) return;
+      duel.press(what, down);
+    },
+  });
+  if (!testing) settle();
   // A pad, looked at every frame, even while the game is stopped: any of its buttons says it is what is in hand; in a
   // menu its d-pad or left stick moves, its bottom button chooses and its right one goes back; and Start stops the
   // game and starts it again (against another player, lays the menu over the fight and takes it off).
@@ -1039,18 +1160,41 @@ if (!capture) {
   addEventListener('gamepadconnected', () => { if (!testing) begin.textContent = 'Click, or press any button, to begin'; });
   // Patch may ask for less to be drawn on a PC that struggles: respect active quality tier when refitting view
   window.patch?.addEventListener?.('qualitychange', () => { quality.applyTier(quality.tier); });
-  // ready: the bar is full, and they are asked to begin
+  // ready: the bar is full, and mode buttons appear on the cover
   ready = true;
   bar?.style.setProperty('--p', 1);
   loading?.remove();
-  if (begin) begin.hidden = titleOn;
+  if (begin) begin.hidden = titleOn || autoStartDuel;
+  const coverActions = document.getElementById('cover-actions');
+  if (coverActions) coverActions.hidden = titleOn || autoStartDuel;
   const enterDuelBtn = document.getElementById('enter-duel');
   if (enterDuelBtn) {
-    enterDuelBtn.hidden = titleOn;
-    enterDuelBtn.addEventListener('click', (e) => { e.stopPropagation(); goMode(true); });
+    enterDuelBtn.addEventListener('click', (e) => { e.stopPropagation(); goMode(true, { autostart: true }); });
   }
-  // (a duel: the cover goes, and there is the meadow with the menu over it)
-  if (titleOn) { title.classList.add('gone'); setTimeout(() => { title.hidden = true; }, 1400); toTitle('main'); }
+  const enterSandboxBtn = document.getElementById('enter-sandbox');
+  if (enterSandboxBtn) {
+    enterSandboxBtn.addEventListener('click', (e) => { e.stopPropagation(); start(false, { lockPointer: false }); });
+  }
+  const diffRow = document.getElementById('cover-diff');
+  if (diffRow) {
+    const syncDiffBtns = () => {
+      diffRow.querySelectorAll('button[data-diff]').forEach((b) => {
+        b.classList.toggle('on', b.dataset.diff === (SET.botTier ?? 'normal'));
+      });
+    };
+    syncDiffBtns();
+    diffRow.addEventListener('click', (e) => {
+      const b = e.target?.closest?.('button[data-diff]');
+      if (!b) return;
+      e.stopPropagation();
+      SET.botTier = b.dataset.diff;
+      if (!testing) settle();
+      syncDiffBtns();
+    });
+  }
+  // (a duel: the cover goes, and either the lobby appears or autostart jumps right into battle)
+  if (titleOn) { title.classList.add('gone'); setTimeout(() => { title.hidden = true; }, 900); toTitle('main'); }
+  else if (autoStartDuel) { start(false, { lockPointer: false }); }
   if (testing) start(false);
   // (Patch's test holds the walking keys for a few seconds, several times over, and looks for the picture moving each
   // time: so once they have been let go a while, the duel is begun again, and he walks from his own end each time and

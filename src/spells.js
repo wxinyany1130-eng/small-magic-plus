@@ -18,15 +18,15 @@ import { createExtraSpells } from './spells-extra.js';
 /** The Colossus is not finished: he is in the game only when the address says ?colossus. */
 export const COLOSSUS = new URLSearchParams(location.search).has('colossus');
 export const SPELLS = [
-  { key: 'fire', name: 'Fire', label: '火焰 Fire', colour: '#ff7a1c', pour: false, sides: 3 },
-  { key: 'frost', name: 'Frost', label: '冰霜 Frost', colour: '#9fe6ff', pour: true, sides: 6 },
-  { key: 'wind', name: 'Wind', label: '风 Wind', colour: '#dffff0', pour: false, sides: 4 },
-  { key: 'growth', name: 'Growth', label: '生长 Growth', colour: '#7dff5a', pour: true, sides: 5 },
-  { key: 'explosion', name: 'Explosion', label: '爆炸 Explosion', colour: '#ff4a1c', pour: false, sides: 8 },
-  { key: 'singularity', name: 'Singularity', label: '奇点 Singularity', colour: '#a06bff', pour: false, sides: 7 },
-  { key: 'tornado', name: 'Tornado', label: '龙卷风 Tornado', colour: '#8fe0e4', pour: false, sides: 9 },
-  { key: 'time', name: 'Time', label: '时间 Time', colour: '#ffd98a', pour: false, sides: 12 },
-  { key: 'cleave', name: 'Cleave', label: '斩击切割 Cleave', colour: '#fff1c9', pour: false, sides: 2 },
+  { key: 'fire', name: 'Fire', label: '火焰 Fire', colour: '#ff7a1c', pour: false, sides: 3, art: '1' },
+  { key: 'frost', name: 'Frost', label: '冰霜 Frost', colour: '#9fe6ff', pour: true, sides: 6, art: '2' },
+  { key: 'wind', name: 'Wind', label: '风 Wind', colour: '#dffff0', pour: false, sides: 4, art: '3' },
+  { key: 'growth', name: 'Growth', label: '生长 Growth', colour: '#7dff5a', pour: true, sides: 5, art: '4' },
+  { key: 'explosion', name: 'Explosion', label: '爆炸 Explosion', colour: '#ff4a1c', pour: false, sides: 8, art: '5' },
+  { key: 'singularity', name: 'Singularity', label: '奇点 Singularity', colour: '#a06bff', pour: false, sides: 7, art: '6' },
+  { key: 'tornado', name: 'Tornado', label: '龙卷风 Tornado', colour: '#8fe0e4', pour: false, sides: 9, art: '7' },
+  { key: 'time', name: 'Time', label: '时间 Time', colour: '#ffd98a', pour: false, sides: 12, art: '8' },
+  { key: 'cleave', name: 'Cleave', label: '斩击切割 Cleave', colour: '#fff1c9', pour: false, sides: 2, art: '9' },
   { key: 'gather', name: 'Gather', label: '聚拢重组 Gather', colour: '#6be5ff', pour: false, sides: 6 },
   { key: 'zenith', name: 'Zenith', label: '天降光柱 Zenith', colour: '#ffe066', pour: false, sides: 10 },
   { key: 'hollow', name: 'Hollow', label: '穿透钻洞弹 Hollow', colour: '#4df2d6', pour: false, sides: 5 },
@@ -34,11 +34,12 @@ export const SPELLS = [
 ].filter((s) => s.key !== 'colossus' || COLOSSUS);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, scene, camera, walker, dom, skills = null, onSkillFeedback = null, getEnvModifiers = null, onSpellCast = null, onSpellImpact = null, onCleavePieces = null, onSelect }) {
+export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, hole, twister, time, cleave, giant, scene, camera, walker, dom, skills = null, onSkillFeedback = null, getEnvModifiers = null, getAimDir = null, isActive = null, isThird = null, onSpellCast = null, onSpellImpact = null, onCleavePieces = null, onSelect }) {
   const U = air.uniforms, rnd = fx.rnd, cols = SPELLS.map((s) => new THREE.Color(s.colour));
-  const dir = V(0, 0, -1), tip = V(0, 0, 0), tmp = V(0, 0, 0), flat = V(0, 0, 0);
+  const dir = V(0, 0, -1), tip = V(0, 0, 0), tmp = V(0, 0, 0), flat = V(0, 0, 0), rayStart = V();
   const bolts = [], gusts = [], flash = { x: 0, y: -999, z: 0, power: 0, r: 1, c: [1, 1, 1] }, shock = { x: 0, z: 0, r: 1, power: 0 };
-  let selected = 0, down = false, wasDown = false, prevPour = null, hold = 0, sealPower = 0, cooldown = 0, kick = 0, beamPower = 0, beamKind = 'frost', channel = false, tether = false, leash = false;
+  let selected = 0, mouseDown = false, virtualDown = false, down = false, wasDown = false, prevPour = null, hold = 0, sealPower = 0, cooldown = 0, kick = 0, beamPower = 0, beamKind = 'frost', channel = false, tether = false, leash = false;
+  const syncDown = () => { down = mouseDown || virtualDown; };
   let wasFullCharge = false, fullChargeShake = 0, pourHitT = 0, lastBlastPhase = 'idle', curUiCharge = 0;
   let allowedSet = null;
   const hitCounts = { wood: 0, stone: 0, grass: 0, air: 0, fullCharge: 0, iceShatter: 0 };
@@ -73,8 +74,13 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
     onSelect?.(selected);
   };
   if (dom) {
-    dom.addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === dom) down = true; });
-    addEventListener('mouseup', (e) => { if (e.button === 0) down = false; });
+    dom.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (isActive && !isActive()) return;
+      mouseDown = true; syncDown();
+    });
+    addEventListener('mouseup', (e) => { if (e.button === 0) { mouseDown = false; syncDown(); } });
+    addEventListener('blur', () => { mouseDown = false; virtualDown = false; syncDown(); });
     addEventListener('keydown', (e) => { const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal'].indexOf(e.code); if (n >= 0 && n < SPELLS.length) select(n); });
     dom.addEventListener('wheel', (e) => { const s = Math.sign(e.deltaY); if (s) select(selected + s, s); });
   }
@@ -298,7 +304,8 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
     },
     get allowedSpells() { return allowedSet ? [...allowedSet] : null; },
     get cast() { return cast; }, set hear(fn) { heard = fn; },
-    press() { down = true; }, release() { down = false; },
+    press(src = 'virtual') { if (src === 'mouse') mouseDown = true; else virtualDown = true; syncDown(); },
+    release(src = 'all') { if (src === 'mouse') mouseDown = false; else if (src === 'virtual') virtualDown = false; else { mouseDown = false; virtualDown = false; } syncDown(); },
     get busy() { return bolts.length + gusts.length + (extra?.busy ?? 0); },
     get shake() { return fullChargeShake + (extra?.shake ?? 0); },
     get uiCharge() { return curUiCharge; },
@@ -307,19 +314,22 @@ export function createSpells({ world, air, fx, fire, staff, beam, ruin, blast, h
     triggerComboEffect,
     extra,
     /** Whatever is being cast or is in the air comes to nothing (the world is being put back). */
-    reset() { bolts.length = 0; gusts.length = 0; channel = false; blast.reset?.(); if (!blast.reset) blast.cancel(); lastBlastPhase = 'idle'; tether = false; if (hole.busy) hole.release(); leash = false; if (twister.busy) twister.release(); cleave?.clear(); giant?.clear(); extra?.reset(); clearGrove(); down = false; wasDown = false; hold = 0; wasFullCharge = false; fullChargeShake = 0; cooldown = 0.4; flash.power = 0; shock.power = 0; },
+    reset() { bolts.length = 0; gusts.length = 0; channel = false; blast.reset?.(); if (!blast.reset) blast.cancel(); lastBlastPhase = 'idle'; tether = false; if (hole.busy) hole.release(); leash = false; if (twister.busy) twister.release(); cleave?.clear(); giant?.clear(); extra?.reset(); clearGrove(); mouseDown = false; virtualDown = false; down = false; wasDown = false; hold = 0; wasFullCharge = false; fullChargeShake = 0; cooldown = 0.4; flash.power = 0; shock.power = 0; },
     /** How bright the last burst still is to the eye, 0 to 1. */
     get glare() { return flash.power * flash.power * Math.max(0, 1 - Math.hypot(flash.x - camera.position.x, flash.z - camera.position.z) / 50); },
     blast, hole, twister, cleave, giant,
     update(dt, realDt = dt) {
       const spell = SPELLS[selected], col = cols[selected];
       const mod = skills?.getModifiers(spell.key) ?? { level: 1, radiusMult: 1, powerMult: 1, chargeSpeedMult: 1 };
-      camera.getWorldDirection(dir);
+      const useCursor = Boolean(mouseDown && !virtualDown && dom && document.pointerLockElement !== dom && getAimDir);
+      if (!useCursor || !getAimDir(camera, dir)) camera.getWorldDirection(dir);
       staff.tip(camera, tip);
-      const hit = world.aim(camera.position, dir, 70), reach = spell.key === 'frost' ? 17 : 34;
+      rayStart.copy(camera.position);
+      if (isThird?.()) rayStart.addScaledVector(dir, 3.6);
+      const hit = world.aim(rayStart, dir, 70), reach = spell.key === 'frost' ? 17 : 34;
       // (a block of the ruin may stand nearer than the ground or a tree)
-      const block = ruin ? ruin.ray(camera.position, dir, hit.dist) : null;
-      if (block !== null) { hit.point.copy(camera.position).addScaledVector(dir, block); hit.dist = block; hit.ground = hit.water = hit.none = false; hit.tree = null; }
+      const block = ruin ? ruin.ray(rayStart, dir, hit.dist) : null;
+      if (block !== null) { hit.point.copy(rayStart).addScaledVector(dir, block); hit.dist = block; hit.ground = hit.water = hit.none = false; hit.tree = null; }
       cooldown = Math.max(0, cooldown - dt);
       fullChargeShake = Math.max(0, fullChargeShake - realDt * 1.8);
       pourHitT = Math.max(0, pourHitT - realDt);
